@@ -50,9 +50,13 @@ rm -rf "$DIST"
 mkdir -p "$DIST"
 # -skipMacroValidation: LLM.swift ships Swift macros, which CLI xcodebuild
 # refuses as untrusted (same constraint as the Debug/test builds, CLAUDE.md).
+# -derivedDataPath: same repo-local path as every other build command. Under
+# Xcode 26.6 archiving into the default ~/Library DerivedData failed with
+# "accessing build database …/XCBuildData/build.db: disk I/O error" (2026-08-27,
+# reproducible on a fresh DerivedData); the repo-local path archives cleanly.
 xcodebuild -project "$ROOT/Voxi.xcodeproj" -scheme Voxi -configuration Release \
   -destination 'generic/platform=macOS' -archivePath "$DIST/Voxi.xcarchive" \
-  -skipMacroValidation archive -quiet
+  -derivedDataPath "$ROOT/build" -skipMacroValidation archive -quiet
 
 log "export archive"
 xcodebuild -exportArchive -archivePath "$DIST/Voxi.xcarchive" \

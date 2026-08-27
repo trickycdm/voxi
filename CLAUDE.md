@@ -16,7 +16,7 @@ Sources/Voxi/
   Transcription/  — ASREngine protocol + registry; Parakeet (default), WhisperKit
   Refinement/     — Refiner protocol; RefinerChain falls back LLM → rules on any error
   Insertion/      — 3-tier text insertion (AX → pasteboard → AppleScript opt-in)
-  Pill/           — floating non-activating status panel; pure PillTimingPolicy
+  Pill/           — floating non-activating status panel; pure PillTimingPolicy (visibility) + PillLayoutPolicy (screen position)
   DesignSystem/   — "Racing Green & Cream" tokens: Theme.swift (colors/radii/spacing), brand views
   CommandQueue/   — ActionCard lifecycle, QueueRunner, queue pane UI (hosted in Hub)
   Dispatchers/    — Dispatcher protocol + registry; iTerm hand-off (default) + headless claude executors

@@ -23,7 +23,7 @@ One voice session runs end-to-end through `DictationCoordinator`: a hotkey chord
 | Refinement | Transcript cleanup + card drafting; LLM optional, rules always | `Refiner` protocol + `RefinerChain` fallback |
 | Insertion | 3-tier text insertion, secure-field refusal, smart formatting | `TextInserter`; probe-before-insert |
 | DesignSystem | Color/radius/spacing tokens (asset catalog), RacingNumberDisc view (queue-position disc) | Theme.swift Color/NSColor accessors; plaque text style |
-| Pill | Floating status panel (one `NSPanel` for app lifetime) | Pure `PillTimingPolicy` decides visibility |
+| Pill | Floating status panel (one `NSPanel` for app lifetime) | Pure `PillTimingPolicy` decides visibility; pure `PillLayoutPolicy` decides screen position (Dock-aware) |
 | CommandQueue | `ActionCard` lifecycle, `QueueRunner`, queue pane UI (hosted as the Hub's Queue section) | Validated `CardStatus` transitions via `CardStore` |
 | Dispatchers | Card executors; claude binary discovery; stream-json parsing | `Dispatcher` protocol + `DispatcherRegistry` |
 | Persistence | GRDB (`history` + FTS5, `dictionaryEntry`, `actionCard`) | Append-only migrations; Sendable records |
@@ -75,6 +75,7 @@ Extension points: a new speech engine, refiner backend, or card executor is one 
 | 2026-07-26 | AppDelegate-owned controllers reach SwiftUI views by injection only (closure or `.environment`), never `NSApp.delegate as? AppDelegate` | Under `@NSApplicationDelegateAdaptor`, SwiftUI installs its own wrapper as `NSApp.delegate`, so the cast fails silently — it no-opped "Run Onboarding Again" (0.4.1 fix) and hid the rail's Check-for-Updates control entirely from 0.3.x to 0.4.2. `VoxiApp` holds the real delegate: menu gets a `showOnboarding` closure, the Hub gets `.environment(appDelegate.updater)` |
 | 2026-07-26 | Learned corrections get a visible history: `learnedCorrection` log table (v3) + Dictionary-pane "Learned Corrections" list | 0.4.0 folded learned pairs invisibly into dictionary entries — users couldn't see what learning had done (and onboarding promised they could). The log table (wrong/right NOCASE-unique pair + `learnedAt`; re-learn bumps the date) records history without touching the dictionary schema; enforcement still lives in the entry. Deleting a learned row **unlearns** (strips the variant, keeps the bare term — it may be manual); deleting an entry cascades its learned rows. Pre-0.4.1 pairs have no rows — history starts empty |
 | 2026-07-20 | Onboarding gained a speech-model download step | First-run previously required opening the Hub and manually downloading Parakeet before dictation worked. `Step.speechModel` (inserted between micTest and hotkeys) gates on `modelReady`, reuses the Hub's `SpeechModel` observable for catalog/download/progress, and is a strict gate (no skip, window closable). Explicit user click to start; ~600 MB download is not auto-started |
+| 2026-08-27 | Pill bottom inset clamps against the physical screen frame (`PillLayoutPolicy`, min 96 pt) | `NSScreen.visibleFrame` only reserves Dock space while the Dock is visible; with auto-hide on, the pill landed ~24 pt from the screen edge and was covered when the Dock slid in |
 
 ## Open Items
 

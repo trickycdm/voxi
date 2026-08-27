@@ -70,14 +70,16 @@ final class PillPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    /// Bottom-center of the screen with keyboard focus. AppKit origin is
-    /// bottom-left; visibleFrame already excludes the Dock and menu bar.
-    func positionBottomCenter(padding: CGFloat = 24) {
+    /// Bottom-center of the screen. visibleFrame excludes the Dock only while
+    /// the Dock is visible, so the geometry lives in `PillLayoutPolicy`, which
+    /// also clamps against the physical screen frame for auto-hidden Docks.
+    func positionBottomCenter() {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         layoutIfNeeded()
         let size = contentView?.fittingSize ?? frame.size
-        let vf = screen.visibleFrame
-        let origin = NSPoint(x: vf.midX - size.width / 2, y: vf.minY + padding)
+        let origin = PillLayoutPolicy.bottomCenterOrigin(
+            size: size, screenFrame: screen.frame, visibleFrame: screen.visibleFrame
+        )
         setFrame(NSRect(origin: origin, size: size), display: true)
     }
 

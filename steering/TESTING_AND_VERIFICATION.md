@@ -25,6 +25,7 @@
 
 - **Behavioural, not implementation.** Assert outputs and effects, not internals. A test that breaks on a valid refactor is testing the wrong thing.
 - **Fix bugs, never work around them in tests.** A test that passes by avoiding the real interaction is hiding a production bug.
+- **Compare `CGFloat` results against plain literals in `#expect`.** `#expect(origin.y == -1080 + 96)` fails even when both sides print as `-984` — the macro evaluates the integer-literal arithmetic on its own before the comparison. Write `#expect(origin.y == -984)` instead.
 
 ## Verification before completion
 

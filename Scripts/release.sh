@@ -16,6 +16,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$ROOT/dist"
 APP="$DIST/export/Voxi.app"
 PROFILE="voxi-notary"
+# Pin notarytool to the file-based login keychain. Xcode 26.6's notarytool
+# stores profiles in the data-protection (iCloud-syncable) keychain by default,
+# and that item vanished mid-release after xcodebuild -exportArchive on every
+# attempt (2026-08-28). The profile must be created with the same --keychain
+# (docs/RELEASING.md).
+KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
 log()  { print -P "%F{green}==>%f $1"; }
 die()  { print -P "%F{red}error:%f $1" >&2; exit 1; }
@@ -37,7 +43,7 @@ fi
 security find-identity -v -p codesigning | grep -q "Developer ID Application: Colin Mackenzie (F7H963S3B4)" \
   || die "Developer ID Application certificate not in keychain"
 if ! $SKIP_NOTARISE; then
-  xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1 \
+  xcrun notarytool history --keychain-profile "$PROFILE" --keychain "$KEYCHAIN" >/dev/null 2>&1 \
     || die "notarytool keychain profile '$PROFILE' missing or invalid"
 fi
 
@@ -88,7 +94,7 @@ fi
 # --- 4. Notarise + staple the app -------------------------------------------
 log "notarise app (submission 1/2)"
 ditto -c -k --keepParent "$APP" "$DIST/Voxi-$VERSION.zip"
-xcrun notarytool submit "$DIST/Voxi-$VERSION.zip" --keychain-profile "$PROFILE" --wait \
+xcrun notarytool submit "$DIST/Voxi-$VERSION.zip" --keychain-profile "$PROFILE" --keychain "$KEYCHAIN" --wait \
   | tee "$DIST/notary-app.log"
 grep -q "status: Accepted" "$DIST/notary-app.log" || die "app notarisation not Accepted (see dist/notary-app.log; use 'notarytool log <id>' for detail)"
 xcrun stapler staple "$APP"
@@ -109,7 +115,7 @@ codesign --sign "Developer ID Application: Colin Mackenzie (F7H963S3B4)" "$DIST/
 
 # --- 6. Notarise + staple the DMG --------------------------------------------
 log "notarise DMG (submission 2/2)"
-xcrun notarytool submit "$DIST/Voxi-$VERSION.dmg" --keychain-profile "$PROFILE" --wait \
+xcrun notarytool submit "$DIST/Voxi-$VERSION.dmg" --keychain-profile "$PROFILE" --keychain "$KEYCHAIN" --wait \
   | tee "$DIST/notary-dmg.log"
 grep -q "status: Accepted" "$DIST/notary-dmg.log" || die "DMG notarisation not Accepted (see dist/notary-dmg.log)"
 xcrun stapler staple "$DIST/Voxi-$VERSION.dmg"

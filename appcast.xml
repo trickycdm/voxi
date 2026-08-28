@@ -12,6 +12,14 @@
         <language>en</language>
         <!-- release.sh inserts items below -->
         <item>
+            <title>Voxi 0.7.2</title>
+            <pubDate>Fri, 28 Aug 2026 13:47:55 +0100</pubDate>
+            <sparkle:version>11</sparkle:version>
+            <sparkle:shortVersionString>0.7.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/trickycdm/voxi/releases/download/v0.7.2/Voxi-0.7.2.dmg" sparkle:edSignature="FQ+pIR5N8R+ILe1+Klf4ggzACoqUjDSt5rE8O9FEzUXv1L0ktRX7Bx7idphPqokYzdc2tABncsadmzQzk+FTBw==" length="21252320" type="application/octet-stream"/>
+        </item>
+        <item>
             <title>Voxi 0.7.0</title>
             <pubDate>Tue, 28 Jul 2026 12:13:43 +0100</pubDate>
             <sparkle:version>9</sparkle:version>

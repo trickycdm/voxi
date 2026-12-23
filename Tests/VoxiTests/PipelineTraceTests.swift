@@ -6,6 +6,7 @@ import Testing
         let released = ContinuousClock.now
         var trace = PipelineTrace(released: released, micStart: .milliseconds(120))
         trace.audioSeconds = 3.24
+        trace.loudness = (loudest: 0.01, clip: 0.0035)
         let transcribed = released.advanced(by: .milliseconds(230))
         let refined = transcribed.advanced(by: .milliseconds(12))
         let inserted = refined.advanced(by: .microseconds(45_600))
@@ -16,12 +17,12 @@ import Testing
 
         #expect(trace.durations[.total] == .microseconds(287_600))
         #expect(trace.line ==
-            "Dictation timing: audio 3.2s, mic 120ms, transcribe 230ms, refine 12ms, insert 46ms, total 288ms")
+            "Dictation timing: audio 3.2s, level -40dB (clip -49dB), mic 120ms, transcribe 230ms, refine 12ms, insert 46ms, total 288ms")
     }
 
     @Test func missingStagesRenderAsDashes() {
         let trace = PipelineTrace(released: .now)
         #expect(trace.line ==
-            "Dictation timing: audio -, mic -, transcribe -, refine -, insert -, total -")
+            "Dictation timing: audio -, level -, mic -, transcribe -, refine -, insert -, total -")
     }
 }

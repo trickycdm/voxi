@@ -53,9 +53,11 @@ enum AudioLevelMath {
         return (loudest / Float((slicesPerWindow - 2) * sliceLength)).squareRoot()
     }
 
-    /// dB range mapped onto the 0...1 waveform level. -50 dBFS (background
-    /// noise on a decent mic) maps to 0; -6 dBFS (loud speech) maps to 1.
-    static let levelFloorDB: Float = -50
+    /// dB range mapped onto the 0...1 waveform level. -56 dBFS sits just above
+    /// room noise on a decent mic; anything softer is cut to 0, which no display
+    /// gain can bring back, so a higher floor hid barely-audible speech.
+    /// -6 dBFS (loud speech) maps to 1.
+    static let levelFloorDB: Float = -56
     static let levelCeilingDB: Float = -6
 
     /// Normalize an RMS value to 0...1 for driving the waveform UI.

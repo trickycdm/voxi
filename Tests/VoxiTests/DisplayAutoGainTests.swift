@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Voxi
 
@@ -16,6 +17,25 @@ struct DisplayAutoGainTests {
         let display = settle(&g, level: 0.15, samples: 300)
         #expect(display > 0.5)
         #expect(display <= 0.62)
+    }
+
+    /// The real chain, dBFS in: soft syllables between slightly louder ones
+    /// must still move the bars, while room noise on its own stays flat.
+    @Test func barelyAudibleSpeechMovesTheBarsButRoomNoiseDoesNot() {
+        func level(_ db: Float) -> Float { AudioLevelMath.normalizedLevel(rms: pow(10, db / 20)) }
+
+        var speech = DisplayAutoGain()
+        var softSyllable: Float = 0
+        for _ in 0..<20 {
+            for _ in 0..<6 { _ = speech.process(level(-44)) }
+            for _ in 0..<6 { softSyllable = speech.process(level(-52)) }
+        }
+        #expect(softSyllable > 0.15)
+
+        var room = DisplayAutoGain()
+        var loudestBar: Float = 0
+        for _ in 0..<300 { loudestBar = max(loudestBar, room.process(level(-57))) }
+        #expect(loudestBar == 0)
     }
 
     @Test func normalSpeechIsUntouched() {

@@ -13,7 +13,7 @@ struct DisplayAutoGain {
     /// gain holds instead of winding up to amplify the noise floor.
     private let noiseFloor: Float
     private let maxGain: Float
-    /// Per-sample smoothing toward a higher gain (slow, ≈2 s to settle at 30 Hz).
+    /// Per-sample smoothing toward a higher gain (slow, ≈1 s to settle at 30 Hz).
     private let attack: Float
     /// Per-sample smoothing toward a lower gain (fast, so loud input stops clipping quickly).
     private let release: Float
@@ -27,7 +27,7 @@ struct DisplayAutoGain {
         target: Float = 0.6,
         noiseFloor: Float = 0.05,
         maxGain: Float = 4,
-        attack: Float = 0.03,
+        attack: Float = 0.05,
         release: Float = 0.3,
         peakDecay: Float = 0.985
     ) {

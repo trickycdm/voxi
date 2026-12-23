@@ -158,6 +158,7 @@ final class DictationCoordinator {
         }
         var trace = trace
         trace.audioSeconds = audio.duration
+        trace.loudness = (loudest: loudestRMS, clip: audio.rmsLevel)
 
         let terms = dictionaryTerms
         let vocabulary = terms.map(\.canonical)

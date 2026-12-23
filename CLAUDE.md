@@ -44,7 +44,7 @@ Data flow, module table, decision log: [`docs/architecture.md`](docs/architectur
 
 ## Tooling
 
-Requires Xcode 26+, XcodeGen (`brew install xcodegen`), macOS 14+.
+Requires Xcode 27.3+ (macOS 27.3 SDK), XcodeGen (`brew install xcodegen`), macOS 14+.
 
 ```sh
 xcodegen generate                                                       # after any project.yml change OR added/removed source file (sources are globbed at generate time; until then IDE/SourceKit errors on new files are noise — xcodebuild is the gate)

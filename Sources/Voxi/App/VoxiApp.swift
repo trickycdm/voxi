@@ -86,8 +86,10 @@ struct MenuBarContent: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
-        if appState.hotkeys.permissionStatus != .active {
-            Button("Grant Accessibility Permission…") {
+        if appState.hotkeys.permissionStatus != .unknown,
+           let title = AccessibilityCopy.current.menuTitle(
+               for: appState.hotkeys.permissionStatus.accessLevel) {
+            Button(title) {
                 // macOS silently drops the prompt when it already has a denied
                 // or stale entry for Voxi, so always open the pane as well.
                 appState.hotkeys.requestAccessibility()

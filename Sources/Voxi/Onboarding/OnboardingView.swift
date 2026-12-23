@@ -103,7 +103,7 @@ struct OnboardingView: View {
     /// 1 Hz refresh of every gate input while the window is open, so a grant
     /// made in System Settings unlocks Next without any interaction here.
     private func pollLiveState() async {
-        hotkeys.start() // idempotent; drives the AXIsProcessTrusted() poll
+        hotkeys.start() // idempotent; drives the access poll
         while !Task.isCancelled {
             refreshLiveState()
             try? await Task.sleep(for: .seconds(1))
@@ -112,9 +112,7 @@ struct OnboardingView: View {
 
     private func refreshLiveState() {
         model.micPermission = Self.currentMicPermission()
-        // .tapFailed still means the permission itself is granted.
-        model.accessibilityGranted =
-            hotkeys.permissionStatus == .active || hotkeys.permissionStatus == .tapFailed
+        model.accessLevel = hotkeys.permissionStatus.accessLevel
         model.fnTriggersSystemAction = HotkeyController.fnKeyTriggersSystemAction
     }
 
@@ -225,33 +223,55 @@ private struct MicrophonePermissionStep: View {
 
 // MARK: - Step 3: Accessibility permission
 
-private struct AccessibilityPermissionStep: View {
+struct AccessibilityPermissionStep: View {
     let model: OnboardingModel
     let hotkeys: HotkeyController
+    var copy = AccessibilityCopy.current
 
     var body: some View {
-        StepLayout(symbol: "accessibility", title: "Accessibility Access") {
-            Text("Voxi's global hotkeys (like holding fn to talk) and cursor insertion use the Accessibility API. macOS asks you to grant this once.")
-                .foregroundStyle(.secondary)
+        StepLayout(symbol: copy.symbol, title: copy.stepTitle) {
+            // The copy is long for a 420 pt window: fixedSize stops any line
+            // being truncated to make room.
+            Group {
+                if model.accessLevel == .someApps {
+                    Text(copy.limitedExplanation)
+                } else {
+                    Text(copy.reason)
+                        .foregroundStyle(.secondary)
+                    if model.accessLevel == .noAccess {
+                        Text(copy.instructions)
+                    }
+                }
+            }
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
 
-            PermissionStatusRow(
-                granted: model.accessibilityGranted,
-                grantedText: "Accessibility access granted",
-                pendingText: "Waiting for Accessibility access…")
+            statusRow
 
-            if !model.accessibilityGranted {
-                VStack(spacing: 6) {
-                    Button("Request Accessibility Access") {
+            if model.accessLevel != .full {
+                HStack(spacing: Theme.Space.sm) {
+                    Button(copy.requestButton) {
                         hotkeys.requestAccessibility()
                     }
-                    Text("If no prompt appears, enable Voxi manually — this page re-checks automatically.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Button("Open Accessibility Settings") {
+                    // macOS may suppress the prompt, so Settings is always offered.
+                    Button(copy.openSettingsButton) {
                         NSWorkspace.shared.open(HotkeyController.accessibilitySettingsURL)
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var statusRow: some View {
+        if model.accessLevel == .someApps {
+            Label(copy.onboardingLimited, systemImage: "exclamationmark.triangle.fill")
+                .font(.callout.weight(.medium))
+                .foregroundStyle(Color.voxiWarning)
+        } else {
+            PermissionStatusRow(
+                granted: model.accessLevel == .full,
+                grantedText: copy.onboardingGranted,
+                pendingText: copy.onboardingPending)
         }
     }
 }

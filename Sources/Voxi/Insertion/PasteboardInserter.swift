@@ -139,8 +139,7 @@ enum PasteboardInserter {
     static func postCmdV() async throws {
         guard AXIsProcessTrusted() else {
             // CGEvent posts are silently dropped without the permission.
-            throw InsertionError.allTiersFailed(
-                "Accessibility permission not granted; cannot synthesize Cmd+V")
+            throw InsertionError.allTiersFailed(AccessibilityCopy.current.insertionBlocked)
         }
         guard let source = CGEventSource(stateID: .privateState),
               let cmdDown = CGEvent(

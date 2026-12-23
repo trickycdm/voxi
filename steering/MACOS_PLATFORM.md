@@ -22,10 +22,14 @@
 - **The tap runs on a dedicated thread and run loop, not the main one.** It is an active tap, so keystrokes in every app wait for the callback; on the main run loop any UI stall delayed typing system-wide. The callback never waits on the main thread.
 - **Returning nil from the callback swallows the event for every app.** Only done for Esc / fn+Space during an active dictation session. Adding a new swallow needs explicit justification.
 - **Physical fn key = `flagsChanged && keyCode == 63`.** The Globe system action (`AppleFnUsageType`) fires independently and cannot be swallowed — onboarding warns the user to set it to "Do Nothing"; don't try to suppress it in code.
-- **Accessibility permission only** — the tap configuration deliberately avoids needing Input Monitoring. `CGEvent.tapCreate` returns nil when untrusted; `HotkeyController` polls `AXIsProcessTrusted()` (there is no grant notification) and rebuilds the tap on the flip.
+- **Accessibility permission only** — the tap configuration deliberately avoids needing Input Monitoring. `CGEvent.tapCreate` returns nil when untrusted; `HotkeyController` polls `AccessLevel.current()` (there is no grant notification) and builds, rebuilds or tears down the tap when the level changes.
 
 ## TCC / permissions
 
+- **macOS 27.3 renamed Accessibility to "System & App Protection Override"** (System Settings → Privacy & Security) and lets the user pick "Override System Protections" (all apps) or "Choose Apps". `AXIsProcessTrusted()` is true in both cases, so never use it alone to mean full access: use `AccessLevel.current()`, which also checks `kAXTrustedCheckTargetAllApplications` (use the constant, not its value). What the event tap does under "Choose Apps" has **not been tested**. The old `Privacy_Accessibility` deep link still opens the right page.
+- **All user-facing permission words come from `AccessibilityCopy`,** which follows the OS version. Don't write "Accessibility permission" into a view or error message.
+- **macOS may silently suppress the permission prompt** after a recent denial. Every request button also offers a way to open Settings.
+- **The 27.3 symbols need the macOS 27.3 SDK (Xcode 27.3) to compile,** even though the deployment target stays macOS 14.
 - **TCC grants key off the signing identity + bundle id.** Signing is per-config in `project.yml` (both team `F7H963S3B4`, **never** ad-hoc `-`): Debug = "Apple Development" — daily grants key off this identity and survive rebuilds; Release = "Developer ID Application" + hardened runtime for distribution (`Scripts/release.sh`). Never change the Debug identity or `com.colin.voxi` casually.
 - **The two identities share one bundle id**, so running a Release build on the dev machine presents a different identity to TCC — expect Accessibility/Microphone/Automation re-prompts, and switching between Debug and Release builds can flap grants.
 - Grants gone stale anyway? `tccutil reset Accessibility com.colin.voxi` (same for `Microphone`, `AppleEvents`), then re-grant via onboarding's live re-checks.

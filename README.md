@@ -38,11 +38,16 @@ All chords are configurable in Hub → Settings → Hotkeys. If fn triggers the 
 
 The menu bar roundel opens the **Hub**: history with full-text search, your dictionary, and settings for the mic, ASR engine and model downloads, refiner backends, and launch at login.
 
-**Permissions.** Voxi needs Microphone (capture) and Accessibility (global hotkeys and text insertion). Onboarding requests both and re-checks them live.
+**Permissions.** Voxi needs Microphone (capture) and one broad permission for global hotkeys and text insertion: it has to notice the Fn key in any app and type at the cursor wherever it is. Onboarding requests both and re-checks them live.
+
+- **macOS 27.3 and later:** *System Settings → Privacy & Security → System & App Protection Override*. Turn Voxi on (or add it with +) and choose **Override System Protections**. **Choose Apps** limits Voxi to those apps, and Fn may not work elsewhere.
+- **Earlier versions:** *System Settings → Privacy & Security → Accessibility*. Turn Voxi on.
+
+macOS describes this as broad access: it lets an app control your Mac and your other apps.
 
 ## Build and run
 
-Requires Xcode 26+, XcodeGen (`brew install xcodegen`), and macOS 14+ on Apple Silicon.
+Requires Xcode 27.3+ (for the macOS 27.3 SDK), XcodeGen (`brew install xcodegen`), and macOS 14+ on Apple Silicon.
 
 ```sh
 xcodegen generate

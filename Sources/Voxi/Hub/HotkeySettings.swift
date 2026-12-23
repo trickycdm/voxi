@@ -3,6 +3,7 @@ import SwiftUI
 
 struct HotkeySettingsSection: View {
     @Bindable var hotkeys: HotkeyController
+    var copy = AccessibilityCopy.current
 
     var body: some View {
         Section {
@@ -36,16 +37,29 @@ struct HotkeySettingsSection: View {
     }
 
     private var permissionRow: some View {
-        LabeledContent("Accessibility permission") {
+        LabeledContent {
             HStack(spacing: 8) {
                 statusLabel
                 if hotkeys.permissionStatus != .active {
-                    Button("Open Accessibility Settings") {
+                    Button(copy.openSettingsButton) {
                         hotkeys.requestAccessibility()
                         NSWorkspace.shared.open(HotkeyController.accessibilitySettingsURL)
                     }
                 }
             }
+        } label: {
+            Text(copy.settingLabel)
+            if let detail = permissionDetail {
+                Text(detail)
+            }
+        }
+    }
+
+    private var permissionDetail: String? {
+        switch hotkeys.permissionStatus {
+        case .waitingForTrust: copy.instructions
+        case .limited: copy.limitedExplanation
+        case .unknown, .active, .tapFailed: nil
         }
     }
 
@@ -57,6 +71,9 @@ struct HotkeySettingsSection: View {
                 .foregroundStyle(Color.voxiSuccess)
         case .waitingForTrust:
             Label("Not granted — hotkeys inactive", systemImage: "xmark.circle.fill")
+                .foregroundStyle(Color.voxiWarning)
+        case .limited:
+            Label("Limited", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(Color.voxiWarning)
         case .tapFailed:
             Label("Event tap failed", systemImage: "exclamationmark.triangle.fill")

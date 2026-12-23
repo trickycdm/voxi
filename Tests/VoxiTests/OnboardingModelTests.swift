@@ -18,7 +18,7 @@ import Testing
             fnTriggersSystemAction: fnTriggersSystemAction,
             defaults: defaults ?? scratchDefaults())
         model.micPermission = .granted
-        model.accessibilityGranted = true
+        model.accessLevel = .full
         model.micTestPassed = true
         model.modelReady = true
         if fnTriggersSystemAction { model.fnTriggersSystemAction = false } // resolved live
@@ -52,11 +52,39 @@ import Testing
         #expect(fronted == 1)
 
         model.advance() // → accessibility
-        model.accessibilityGranted = false
+        model.accessLevel = .noAccess
         #expect(fronted == 1)
-        model.accessibilityGranted = true
-        model.accessibilityGranted = true
+        model.accessLevel = .full
+        model.accessLevel = .full
         #expect(fronted == 2)
+    }
+
+    @Test func wideningAccessBringsTheWindowBackButNarrowingDoesNot() {
+        let model = OnboardingModel(fnTriggersSystemAction: false, defaults: scratchDefaults())
+        var fronted = 0
+        model.onNeedsFront = { fronted += 1 }
+        model.advance()
+        model.micPermission = .granted
+        model.advance() // → accessibility
+        fronted = 0
+
+        model.accessLevel = .someApps // none → limited
+        #expect(fronted == 1)
+        model.accessLevel = .someApps
+        #expect(fronted == 1)
+        model.accessLevel = .full // limited → full
+        #expect(fronted == 2)
+        model.accessLevel = .someApps
+        model.accessLevel = .noAccess
+        #expect(fronted == 2)
+        model.accessLevel = .full // none → full
+        #expect(fronted == 3)
+    }
+
+    @Test func limitedAccessLetsTheUserContinue() {
+        let model = OnboardingModel(fnTriggersSystemAction: false, defaults: scratchDefaults())
+        model.accessLevel = .someApps
+        #expect(model.isPassable(.accessibility))
     }
 
     @Test func permissionsAlreadyGrantedElsewhereDoNotStealFocus() {
@@ -64,7 +92,7 @@ import Testing
         var fronted = 0
         model.onNeedsFront = { fronted += 1 }
         model.micPermission = .granted
-        model.accessibilityGranted = true
+        model.accessLevel = .full
         #expect(fronted == 0)
     }
 
@@ -97,9 +125,9 @@ import Testing
     @Test func accessibilityGateFollowsTrust() {
         let model = OnboardingModel(fnTriggersSystemAction: false, defaults: scratchDefaults())
         #expect(!model.isPassable(.accessibility))
-        model.accessibilityGranted = true
+        model.accessLevel = .full
         #expect(model.isPassable(.accessibility))
-        model.accessibilityGranted = false // revoked mid-flow
+        model.accessLevel = .noAccess // revoked mid-flow
         #expect(!model.isPassable(.accessibility))
     }
 
@@ -205,7 +233,7 @@ import Testing
         model.advance() // welcome -> microphone
         model.micPermission = .granted
         model.advance() // -> accessibility
-        model.accessibilityGranted = true
+        model.accessLevel = .full
         model.advance() // -> globeKey
         model.fnTriggersSystemAction = false
         model.advance() // -> micTest

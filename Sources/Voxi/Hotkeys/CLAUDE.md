@@ -4,12 +4,14 @@
 
 ## Purpose & boundary
 
-Detects the global modifier chords (hold-fn PTT, fn+Space toggle, Esc cancel), persists bindings, and polls Accessibility trust. All *decision* logic is in the pure `ChordStateMachine`; `ModifierChordTap` owns the single tap and the thread it runs on; `HotkeyController` is the public face. Consumers get an `AsyncStream<HotkeyEvent>` and never see CGEvents.
+Detects the global modifier chords (hold-fn PTT, fn+Space toggle, Esc cancel), persists bindings, and polls the permission's access level. All *decision* logic is in the pure `ChordStateMachine`; `ModifierChordTap` owns the single tap and the thread it runs on; `HotkeyController` is the public face. Consumers get an `AsyncStream<HotkeyEvent>` and never see CGEvents.
 
 ## Public surface
 
 - `HotkeyController` — `@MainActor @Observable`; `events` stream, `bindings` (persisted `ChordBinding`s), `permissionStatus`, `resetChordState()`.
 - `HotkeyEvent`, `ChordBinding` — `HotkeyContract.swift`.
+- `AccessLevel` — none / some apps / full; pure `resolve` plus the live reader `current()`.
+- `AccessibilityCopy` — pure, OS-versioned wording for every place the permission appears.
 - `ChordStateMachine` — pure, exhaustively unit-tested; **behavior changes go here first**, with tests.
 
 ## Status & rules
@@ -17,7 +19,8 @@ Detects the global modifier chords (hold-fn PTT, fn+Space toggle, Esc cancel), p
 - **Never add a second event tap** — extend `ChordStateMachine` instead. The callback sits on every keystroke system-wide and must stay allocation-free.
 - **Never remove the `.tapDisabledByTimeout`/`.tapDisabledByUserInput` re-enable** — without it all hotkeys die silently and permanently.
 - Swallowing events (returning nil) affects every app: only Esc and fn+Space during an active session are swallowed; new swallows need explicit justification.
-- Permission is polled (`AXIsProcessTrusted()`, 1 s timer) because macOS provides no grant notification; the tap is built/torn on the flip.
+- Permission is polled (`AccessLevel.current()`, 1 s timer) because macOS provides no grant notification. No access tears the tap down; any access starts it.
+- Limited access (macOS 27.3 "Choose Apps") reports `.limited`, never `.active`. A change between limited and full rebuilds the tap, as a precaution. The decisions are pure: `PermissionStatus.resolve` and `TapAction.resolve`.
 
 ## Threading
 

@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 /// Public face of the hotkey layer. Owns the ModifierChordTap, persists the
-/// chord bindings in UserDefaults, polls Accessibility trust (there is no
+/// chord bindings in UserDefaults, polls the access level (there is no
 /// grant notification) to build/tear the tap, and forwards HotkeyEvents to
 /// AppState via an AsyncStream.
 @MainActor
@@ -11,9 +11,47 @@ import Observation
 final class HotkeyController {
     enum PermissionStatus: Equatable, Sendable {
         case unknown            // not started
-        case waitingForTrust    // AXIsProcessTrusted() == false — tap not built
-        case active             // trusted and tap running
-        case tapFailed          // trusted but tap creation failed (unexpected)
+        case waitingForTrust    // no access — tap not built
+        case limited            // some apps only; the tap may not work elsewhere
+        case active             // full access and tap running
+        case tapFailed          // full access but tap creation failed (unexpected)
+
+        var accessLevel: AccessLevel {
+            switch self {
+            case .unknown, .waitingForTrust: .noAccess
+            case .limited: .someApps
+            case .active, .tapFailed: .full
+            }
+        }
+
+        /// What to report once the tap has been started (or torn down).
+        /// Limited access stays `.limited` even if the tap could not be built,
+        /// because granting full access is still the fix.
+        static func resolve(access: AccessLevel, tapRunning: Bool) -> PermissionStatus {
+            switch access {
+            case .noAccess: .waitingForTrust
+            case .someApps: .limited
+            case .full: tapRunning ? .active : .tapFailed
+            }
+        }
+    }
+
+    /// What the poll does with the tap.
+    enum TapAction: Equatable, Sendable {
+        case tearDown
+        case start      // idempotent: a running tap is left alone
+        case rebuild
+
+        /// `builtUnder` is the access level the running tap was created at,
+        /// nil when there is no tap. A tap created under limited access may
+        /// not gain the wider access, and one created under full access may
+        /// misbehave once narrowed, so any change rebuilds it. This is a
+        /// precaution; neither case has been observed.
+        static func resolve(access: AccessLevel, builtUnder: AccessLevel?) -> TapAction {
+            if access == .noAccess { return .tearDown }
+            if let builtUnder, builtUnder != access { return .rebuild }
+            return .start
+        }
     }
 
     private(set) var permissionStatus: PermissionStatus = .unknown
@@ -40,6 +78,8 @@ final class HotkeyController {
     let tap: ModifierChordTap
     private let eventContinuation: AsyncStream<HotkeyEvent>.Continuation
     private var pollTimer: Timer?
+    /// Access level at the time the running tap was created; nil without one.
+    @ObservationIgnored private var tapBuiltUnder: AccessLevel?
 
     private enum Keys {
         static let pushToTalk = "hotkey.binding.pushToTalk"
@@ -62,8 +102,8 @@ final class HotkeyController {
         }
     }
 
-    /// Begins the 1s AXIsProcessTrusted() poll; the tap is built the moment
-    /// trust flips on and torn down when it flips off.
+    /// Begins the 1s access poll; the tap is built the moment there is any
+    /// access and torn down when there is none.
     func start() {
         guard pollTimer == nil else { return }
         refreshTrust()
@@ -80,6 +120,7 @@ final class HotkeyController {
         pollTimer?.invalidate()
         pollTimer = nil
         tap.stop()
+        tapBuiltUnder = nil
         eventContinuation.finish()
         setPermissionStatus(.unknown)
     }
@@ -91,21 +132,37 @@ final class HotkeyController {
         tap.resetChordState()
     }
 
-    /// Shows the system Accessibility prompt (once per TCC lifetime).
+    /// Shows the system permission prompt. macOS may suppress it silently, so
+    /// callers also offer `accessibilitySettingsURL`.
     func requestAccessibility() {
         // kAXTrustedCheckOptionPrompt is imported as a mutable global (not
         // concurrency-safe under Swift 6); its value is this literal.
-        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
+        var options: [String: Any] = ["AXTrustedCheckOptionPrompt": true]
+        if #available(macOS 27.3, *) {
+            // Ask for all apps; without this a limited grant counts as trusted
+            // and no prompt appears.
+            options[kAXTrustedCheckOptionTargetBundleIdentifier as String] =
+                kAXTrustedCheckTargetAllApplications
+        }
+        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
     }
 
     private func refreshTrust() {
-        if AXIsProcessTrusted() {
-            setPermissionStatus(tap.start() ? .active : .tapFailed)
-        } else {
+        let access = AccessLevel.current()
+        var running = false
+        switch TapAction.resolve(access: access, builtUnder: tapBuiltUnder) {
+        case .tearDown:
             tap.stop()
-            setPermissionStatus(.waitingForTrust)
+            tapBuiltUnder = nil
+        case .rebuild:
+            tap.stop()
+            running = tap.start()
+            tapBuiltUnder = running ? access : nil
+        case .start:
+            running = tap.start()
+            if running, tapBuiltUnder == nil { tapBuiltUnder = access }
         }
+        setPermissionStatus(.resolve(access: access, tapRunning: running))
     }
 
     /// Writes only on change, so the 1s poll doesn't invalidate SwiftUI.
@@ -152,7 +209,8 @@ final class HotkeyController {
         (appleFnUsageType() ?? 1) != 0
     }
 
-    /// Deep link to System Settings → Privacy & Security → Accessibility.
+    /// Deep link to the permission's page under Privacy & Security (the same
+    /// link still works after the 27.3 rename).
     static let accessibilitySettingsURL =
         URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
     /// Deep link to System Settings → Keyboard (globe-key action lives here).

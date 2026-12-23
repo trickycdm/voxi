@@ -31,7 +31,7 @@ final class OnboardingModel {
     enum Step: Equatable, CaseIterable, Sendable {
         case welcome        // what Voxi is, local-first
         case microphone     // AVCaptureDevice permission
-        case accessibility  // AXIsProcessTrusted (event tap)
+        case accessibility  // event tap access; limited access passes
         case globeKey       // only when the 🌐 key triggers a system action
         case micTest        // live level meter, prove the mic works
         case speechModel    // download the recommended ASR model
@@ -61,9 +61,11 @@ final class OnboardingModel {
             }
         }
     }
-    var accessibilityGranted = false {
+    var accessLevel: AccessLevel = .noAccess {
         didSet {
-            if !oldValue, accessibilityGranted, currentStep == .accessibility { onNeedsFront?() }
+            let widened = accessLevel != oldValue
+                && (oldValue == .noAccess || accessLevel == .full)
+            if widened, currentStep == .accessibility { onNeedsFront?() }
         }
     }
     var fnTriggersSystemAction: Bool
@@ -106,12 +108,13 @@ final class OnboardingModel {
 
     /// Whether a step's gate is currently open (Next enabled). The user can
     /// never proceed past a broken state (missing permission, silent mic,
-    /// globe key still bound to a system action).
+    /// globe key still bound to a system action). Limited access passes, so
+    /// a user who wants only some apps is not trapped.
     func isPassable(_ step: Step) -> Bool {
         switch step {
         case .welcome, .hotkeys: true
         case .microphone: micPermission == .granted
-        case .accessibility: accessibilityGranted
+        case .accessibility: accessLevel != .noAccess
         case .globeKey: !fnTriggersSystemAction
         case .micTest: micTestPassed
         case .speechModel: modelReady

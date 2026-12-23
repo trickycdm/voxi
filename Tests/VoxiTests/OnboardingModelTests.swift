@@ -262,7 +262,7 @@ import Testing
     @Test func defaultChordsRenderTheExpectedSymbols() {
         #expect(ChordSymbols.parts(for: .defaultPushToTalk) == ["fn"])
         #expect(ChordSymbols.parts(for: .defaultToggle) == ["fn", "Space"])
-        #expect(ChordSymbols.parts(for: .defaultCommand) == ["fn", "⌃"])
+        #expect(ChordSymbols.parts(for: ChordBinding(control: true, includesFn: true)) == ["fn", "⌃"])
         #expect(ChordSymbols.label(for: .defaultToggle) == "fn + Space")
     }
 

@@ -26,66 +26,21 @@ private func makeHistoryEntry(
     )
 }
 
-private func makeCard(
-    title: String = "Build climbing tracker",
-    createdAt: Date = fixedDate()
-) -> ActionCard {
-    ActionCard(
-        createdAt: createdAt,
-        title: title,
-        summary: "Next.js app in repos folder",
-        prompt: "Create a Next.js web app that tracks climbing sessions.",
-        rawTranscript: "create a new web app that tracks my climbing sessions",
-        refinedByLLM: true,
-        dispatcherID: "claude-code",
-        paramsJSON: #"{"workingDirectory":"/tmp"}"#
-    )
-}
-
 @Suite struct MigrationTests {
-    @Test func v1CreatesAllTables() async throws {
+    @Test func freshDatabaseHasExpectedTables() async throws {
         let db = try AppDatabase(inMemory: true)
         let tables = try await db.dbQueue.read { db in
             try (
                 history: db.tableExists("history"),
                 fts: db.tableExists("history_ft"),
                 dictionary: db.tableExists("dictionaryEntry"),
-                card: db.tableExists("actionCard")
+                cards: db.tableExists("actionCard")
             )
         }
         #expect(tables.history)
         #expect(tables.fts)
         #expect(tables.dictionary)
-        #expect(tables.card)
-    }
-
-    @Test func v2AddsSessionIDPreservingV1Rows() async throws {
-        // Build a database exactly as a v1 install left it, with a row.
-        let queue = try DatabaseQueue()
-        let migrator = AppDatabase.migrator
-        try migrator.migrate(queue, upTo: "v1")
-        try await queue.write { db in
-            try db.execute(
-                sql: """
-                INSERT INTO actionCard
-                  (uuid, createdAt, title, summary, prompt, rawTranscript, refinedByLLM,
-                   status, dispatcherID, paramsJSON, log, exitCode)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                arguments: ["11111111-1111-1111-1111-111111111111", fixedDate(), "Old card", "s", "p", "r",
-                            true, "succeeded", "claude-code", "{}", "old log", 0]
-            )
-        }
-
-        try migrator.migrate(queue)
-
-        let migrated = try #require(try await queue.read { db in
-            try ActionCard.fetchOne(db, key: "11111111-1111-1111-1111-111111111111")
-        })
-        #expect(migrated.title == "Old card")
-        #expect(migrated.status == .succeeded)
-        #expect(migrated.log == "old log")
-        #expect(migrated.sessionID == nil)
+        #expect(!tables.cards)
     }
 
     @Test func v3CreatesLearnedCorrectionPreservingV2Rows() async throws {
@@ -115,6 +70,67 @@ private func makeCard(
         #expect(state.entry?.variants == ["Jordn"])
         // Pre-existing learned pairs have no log rows — history starts empty.
         #expect(state.learnedCount == 0)
+    }
+
+    @Test func v4DropsCardsPreservingEverythingElse() async throws {
+        // Build a database exactly as a v3 install left it, with rows in every table.
+        let queue = try DatabaseQueue()
+        let migrator = AppDatabase.migrator
+        try migrator.migrate(queue, upTo: "v3")
+        let entry = makeHistoryEntry()
+        let word = DictionaryEntry(term: "Jordan", variants: ["Jordn"], createdAt: fixedDate())
+        let learned = LearnedCorrection(wrong: "Jordn", right: "Jordan", learnedAt: fixedDate())
+        try await queue.write { db in
+            try entry.insert(db)
+            try word.insert(db)
+            try learned.insert(db)
+            try db.execute(
+                sql: """
+                INSERT INTO actionCard
+                  (uuid, createdAt, title, summary, prompt, rawTranscript, refinedByLLM,
+                   status, dispatcherID, paramsJSON, log, sessionID)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                arguments: ["11111111-1111-1111-1111-111111111111", fixedDate(), "Old card", "s", "p", "r",
+                            true, "succeeded", "claude-code", "{}", "old log", "abc"]
+            )
+        }
+
+        try migrator.migrate(queue)
+
+        let state = try await queue.read { db in
+            try (
+                cards: db.tableExists("actionCard"),
+                history: HistoryEntry.fetchAll(db),
+                words: DictionaryEntry.fetchAll(db),
+                learned: LearnedCorrection.fetchAll(db),
+                searchHits: Int.fetchOne(
+                    db, sql: "SELECT COUNT(*) FROM history_ft WHERE history_ft MATCH 'quick'")
+            )
+        }
+        #expect(!state.cards)
+        #expect(state.history == [entry])
+        #expect(state.words == [word])
+        #expect(state.learned == [learned])
+        #expect(state.searchHits == 1)
+
+        // The sync triggers survive, so new history is still searchable.
+        let later = makeHistoryEntry(raw: "zebra crossing", final: "Zebra crossing.")
+        try await queue.write { db in try later.insert(db) }
+        let laterHits = try await queue.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM history_ft WHERE history_ft MATCH 'zebra'")
+        }
+        #expect(laterHits == 1)
+
+        // An upgraded database and a fresh one end up with the same schema.
+        let fresh = try AppDatabase(inMemory: true)
+        #expect(try await schema(of: queue) == schema(of: fresh.dbQueue))
+    }
+
+    private func schema(of queue: DatabaseQueue) async throws -> [String] {
+        try await queue.read { db in
+            try String.fetchAll(db, sql: "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name")
+        }
     }
 }
 
@@ -354,208 +370,5 @@ private func makeCard(
         try await store.deleteAll(right: "jordan")
         let remaining = try await store.all()
         #expect(remaining.map(\.right) == ["Voxi"])
-    }
-}
-
-@Suite struct CardStoreTests {
-    @Test func insertFetchRoundTrip() async throws {
-        let store = CardStore(database: try AppDatabase(inMemory: true))
-        let card = makeCard()
-        try await store.insert(card)
-        let fetched = try await store.fetch(id: card.id)
-        #expect(fetched == card) // includes UUID + all-field round-trip
-    }
-
-    @Test func fetchMissingReturnsNil() async throws {
-        let store = CardStore(database: try AppDatabase(inMemory: true))
-        #expect(try await store.fetch(id: UUID()) == nil)
-    }
-
-    @Test func allNewestFirstOrders() async throws {
-        let store = CardStore(database: try AppDatabase(inMemory: true))
-        let old = makeCard(title: "old", createdAt: fixedDate(0))
-        let new = makeCard(title: "new", createdAt: fixedDate(60))
-        try await store.insert(old)
-        try await store.insert(new)
-        let all = try await store.allNewestFirst()
-        #expect(all == [new, old])
-    }
-
-    @Test func fullLegalLifecycle() async throws {
-        let store = CardStore(database: try AppDatabase(inMemory: true))
-        let card = makeCard()
-        try await store.insert(card)
-
-        try await store.setStatus(id: card.id, to: .dispatched)
-        var current = try #require(try await store.fetch(id: card.id))
-        #expect(current.status == .dispatched)
-        #expect(current.dispatchedAt != nil)
-
-        try await store.setStatus(id: card.id, to: .running)
-        try await store.setResult(id: card.id, exitCode: 0)
-        current = try #require(try await store.fetch(id: card.id))
-        #expect(current.status == .succeeded)
-        #expect(current.exitCode == 0)
-        #expect(current.finishedAt != nil)
-    }
-
-    @Test func nonZeroExitCodeFails() async throws {
-        let store = CardStore(database: try AppDatabase(inMemory: true))
-        let card = makeCard()
-        try await store.insert(card)
-        try await store.setStatus(id: card.id, to: .dispatched)
-        try await store.setStatus(id: card.id, to: .running)
-        try await store.setResult(id: card.id, exitCode: 1)
-        let current = try #require(try await store.fetch(id: card.id))
-        #expect(current.status == .failed)
-        #expect(current.exitCode == 1)
-    }
-
-    @Test func illegalTransitionThrows() async throws {
-        let store = CardStore(database: try AppDatabase(inMemory: true))
-        let card = makeCard()
-        try await store.insert(card)
-
-        // queued -> running skips dispatched
-        await #expect(throws: PersistenceError.illegalTransition(from: .queued, to: .running)) {
-            try await store.setStatus(id: card.id, to: .running)
-        }
-
-        // succeeded is terminal
-        try await store.setStatus(id: card.id, to: .dispatched)
-        try await store.setStatus(id: card.id, to: .running)
-        try await store.setResult(id: card.id, exitCode: 0)
-        await #expect(throws: PersistenceError.illegalTransition(from: .succeeded, to: .queued)) {
-            try await store.setStatus(id: card.id, to: .queued)
-        }
-        // and setResult on a terminal card throws too
-        await #expect(throws: PersistenceError.illegalTransition(from: .succeeded, to: .succeeded)) {
-            try await store.setResult(id: card.id, exitCode: 0)
-        }
-    }
-
-    @Test func statusChangeOnMissingCardThrowsNotFound() async throws {
-        let store = CardStore(database: try AppDatabase(inMemory: true))
-        let ghost = UUID()
-        await #expect(throws: PersistenceError.notFound(ghost)) {
-            try await store.setStatus(id: ghost, to: .dispatched)
-        }
-    }
-
-    @Test func requeueAfterFailureResetsRunState() async throws {
-        let store = CardStore(database: try AppDatabase(inMemory: true))
-        let card = makeCard()
-        try await store.insert(card)
-        try await store.setStatus(id: card.id, to: .dispatched)
-        try await store.setStatus(id: card.id, to: .running)
-        try await store.appendLog(id: card.id, chunk: "boom")
-        try await store.setResult(id: card.id, exitCode: 7)
-
-        try await store.setStatus(id: card.id, to: .queued)
-        let current = try #require(try await store.fetch(id: card.id))
-        #expect(current.status == .queued)
-        #expect(current.log.isEmpty)
-        #expect(current.exitCode == nil)
-        #expect(current.dispatchedAt == nil)
-        #expect(current.finishedAt == nil)
-    }
-
-    @Test func appendLogAppendsChunks() async throws {
-        let store = CardStore(database: try AppDatabase(inMemory: true))
-        let card = makeCard()
-        try await store.insert(card)
-        try await store.appendLog(id: card.id, chunk: "hello ")
-        try await store.appendLog(id: card.id, chunk: "world")
-        let current = try #require(try await store.fetch(id: card.id))
-        #expect(current.log == "hello world")
-    }
-
-    @Test func appendLogOnMissingCardThrows() async throws {
-        let store = CardStore(database: try AppDatabase(inMemory: true))
-        let ghost = UUID()
-        await #expect(throws: PersistenceError.notFound(ghost)) {
-            try await store.appendLog(id: ghost, chunk: "x")
-        }
-    }
-
-    @Test func reconcileInterruptedFailsInFlightCardsOnly() async throws {
-        let store = CardStore(database: try AppDatabase(inMemory: true))
-        let queued = makeCard(title: "queued")
-        let dispatched = makeCard(title: "dispatched")
-        let running = makeCard(title: "running")
-        let succeeded = makeCard(title: "succeeded")
-        for card in [queued, dispatched, running, succeeded] { try await store.insert(card) }
-
-        try await store.setStatus(id: dispatched.id, to: .dispatched)
-        try await store.setStatus(id: running.id, to: .dispatched)
-        try await store.setStatus(id: running.id, to: .running)
-        try await store.setStatus(id: succeeded.id, to: .dispatched)
-        try await store.setStatus(id: succeeded.id, to: .running)
-        try await store.setResult(id: succeeded.id, exitCode: 0)
-
-        let reconciled = try await store.reconcileInterrupted()
-        #expect(reconciled == 2)
-
-        let q = try #require(try await store.fetch(id: queued.id))
-        #expect(q.status == .queued)
-        #expect(q.log.isEmpty)
-
-        for id in [dispatched.id, running.id] {
-            let card = try #require(try await store.fetch(id: id))
-            #expect(card.status == .failed)
-            #expect(card.finishedAt != nil)
-            #expect(card.log.contains("in flight"))
-        }
-
-        let s = try #require(try await store.fetch(id: succeeded.id))
-        #expect(s.status == .succeeded)
-        #expect(!s.log.contains("in flight"))
-    }
-
-    @Test func deleteRemovesCard() async throws {
-        let store = CardStore(database: try AppDatabase(inMemory: true))
-        let card = makeCard()
-        try await store.insert(card)
-        try await store.delete(id: card.id)
-        #expect(try await store.fetch(id: card.id) == nil)
-    }
-
-    @Test func deleteTerminalRemovesOnlyFinishedCards() async throws {
-        let store = CardStore(database: try AppDatabase(inMemory: true))
-        // One card per status, walked through legal transitions.
-        let queued = makeCard(title: "queued")
-        let dispatched = makeCard(title: "dispatched")
-        let running = makeCard(title: "running")
-        let succeeded = makeCard(title: "succeeded")
-        let failed = makeCard(title: "failed")
-        for card in [queued, dispatched, running, succeeded, failed] {
-            try await store.insert(card)
-        }
-        try await store.setStatus(id: dispatched.id, to: .dispatched)
-        for id in [running.id, succeeded.id, failed.id] {
-            try await store.setStatus(id: id, to: .dispatched)
-            try await store.setStatus(id: id, to: .running)
-        }
-        try await store.setResult(id: succeeded.id, exitCode: 0)
-        try await store.setResult(id: failed.id, exitCode: 1)
-
-        let deleted = try await store.deleteTerminal()
-        #expect(deleted == 2)
-        let survivors = try await store.allNewestFirst().map(\.id)
-        #expect(Set(survivors) == [queued.id, dispatched.id, running.id])
-    }
-
-    @Test func deleteTerminalOnEmptyStoreReturnsZero() async throws {
-        let store = CardStore(database: try AppDatabase(inMemory: true))
-        #expect(try await store.deleteTerminal() == 0)
-    }
-
-    @Test func observationEmitsCurrentValue() async throws {
-        let store = CardStore(database: try AppDatabase(inMemory: true))
-        let card = makeCard()
-        try await store.insert(card)
-        var iterator = store.observeAll().makeAsyncIterator()
-        let first = try await iterator.next()
-        #expect(first == [card])
     }
 }

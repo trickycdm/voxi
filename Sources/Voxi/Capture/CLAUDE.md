@@ -10,7 +10,7 @@ Owns the `AVAudioEngine` input tap and everything between the hardware and a cle
 
 - `AudioCapture` — `@MainActor`; `start(deviceUID:)` / `stop() → CapturedAudio` / `cancel()`; `onLevel: ((Float) -> Void)?`; `listInputDevices()`.
 - `CapturedAudio`, `AudioInputDevice`, `SignalGuard` — value types in `AudioCaptureContract.swift`.
-- `AudioLevelMath` — pure RMS → dB → normalized 0…1 mapping (floor −50 dBFS, ceiling −6).
+- `AudioLevelMath` — pure RMS → dB → normalized 0…1 mapping (floor -56 dBFS, ceiling −6).
 
 ## Status & rules
 

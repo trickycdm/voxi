@@ -224,46 +224,35 @@ private struct Driver {
     }
 }
 
-// MARK: - Command chord (Fn+Ctrl)
+// MARK: - Unbound modifier on top of the hold
 
-@Suite struct CommandChordTests {
-    @Test func upgradeFromPTTHold() {
+@Suite struct ExtraCtrlTests {
+    @Test func ctrlWhileFnHeldKeepsTheSameSession() {
         var d = Driver()
         #expect(d.fnDown().event == .actionBegan(.pushToTalk))
-        // Adding Ctrl upgrades the running hold to command mode.
-        let upgrade = d.flags(kcCtrl, fnFlag | ctrlFlag)
-        #expect(upgrade.event == .actionBegan(.commandMode))
-        #expect(!upgrade.swallow)
-
-        // Releasing either modifier commits the command dictation.
-        let release = d.flags(kcCtrl, fnFlag)
-        #expect(release.event == .actionEnded(.commandMode))
-        // The still-held Fn must NOT re-arm PTT until everything is up.
         #expect(d.flags(kcCtrl, fnFlag | ctrlFlag) == (nil, false))
+        #expect(d.machine.isSessionActive)
         #expect(d.flags(kcCtrl, fnFlag) == (nil, false))
-        #expect(d.fnUp() == (nil, false))
-        // Fully released: PTT works again.
-        #expect(d.fnDown().event == .actionBegan(.pushToTalk))
+        #expect(d.machine.isSessionActive)
+
+        #expect(d.fnUp().event == .actionEnded(.pushToTalk))
+        #expect(!d.machine.isSessionActive)
     }
 
-    @Test func ctrlFirstOrderStartsCommandDirectly() {
-        var d = Driver()
-        #expect(d.flags(kcCtrl, ctrlFlag) == (nil, false))
-        let press = d.flags(kcFn, ctrlFlag | fnFlag)
-        #expect(press.event == .actionBegan(.commandMode))
-        let release = d.flags(kcFn, ctrlFlag)
-        #expect(release.event == .actionEnded(.commandMode))
-        #expect(d.flags(kcCtrl, 0) == (nil, false))
-    }
-
-    @Test func spaceDuringCommandHoldAborts() {
+    @Test func releasingFnBeforeCtrlEndsTheSessionOnce() {
         var d = Driver()
         d.fnDown()
         d.flags(kcCtrl, fnFlag | ctrlFlag)
-        // Fn+Ctrl+Space matches no binding: ordinary modifier use — abort, pass through.
-        let space = d.keyDown(kcSpace, flags: fnFlag | ctrlFlag)
-        #expect(space.event == .aborted)
-        #expect(!space.swallow)
+        #expect(d.flags(kcFn, ctrlFlag).event == .actionEnded(.pushToTalk))
+        #expect(d.flags(kcCtrl, 0) == (nil, false))
+        #expect(!d.machine.isSessionActive)
+    }
+
+    @Test func ctrlFirstThenFnStartsNothing() {
+        var d = Driver()
+        #expect(d.flags(kcCtrl, ctrlFlag) == (nil, false))
+        #expect(d.flags(kcFn, ctrlFlag | fnFlag) == (nil, false))
+        #expect(!d.machine.isSessionActive)
     }
 }
 
@@ -336,7 +325,7 @@ private struct Driver {
 
 @Suite struct BindingConfigurationTests {
     @Test func unboundActionsNeverFire() {
-        var d = Driver(bindings: .init(pushToTalk: nil, toggle: nil, command: nil))
+        var d = Driver(bindings: .init(pushToTalk: nil, toggle: nil))
         #expect(d.fnDown() == (nil, false))
         #expect(d.keyDown(kcSpace, flags: fnFlag) == (nil, false))
         #expect(d.fnUp() == (nil, false))

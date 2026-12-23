@@ -12,9 +12,6 @@ struct HotkeySettingsSection: View {
             LabeledContent("Hands-free toggle") {
                 ChordRecorderView(chord: $hotkeys.toggleBinding)
             }
-            LabeledContent("Command mode") {
-                ChordRecorderView(chord: $hotkeys.commandBinding)
-            }
 
             permissionRow
 
@@ -74,6 +71,5 @@ struct HotkeySettingsSection: View {
         guard HotkeyController.fnKeyTriggersSystemAction else { return false }
         return hotkeys.pushToTalkBinding.includesFn
             || hotkeys.toggleBinding.includesFn
-            || hotkeys.commandBinding.includesFn
     }
 }

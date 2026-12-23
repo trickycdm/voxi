@@ -127,7 +127,7 @@ struct HubRailView: View {
 }
 
 /// One rail navigation entry. Selection is butter on the baked-alpha butter
-/// fill; hover is a faint ink lift. ⌘1/2/3 mirror the Finder/Mail convention.
+/// fill; hover is a faint ink lift. ⌘1…⌘3 mirror the Finder/Mail convention.
 private struct RailItem: View {
     let section: HubSection
     let index: Int

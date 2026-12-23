@@ -6,8 +6,8 @@ import os
 let voxiLog = Logger(subsystem: "com.colin.voxi", category: "app")
 
 /// Central coordinator. Owns the module controllers and routes events between
-/// them (hotkey → capture → transcription → refinement → insertion/queue),
-/// and fans state out to the pill and queue UI.
+/// them (hotkey → capture → transcription → refinement → insertion), and fans
+/// state out to the pill.
 @MainActor
 @Observable
 final class AppState {
@@ -15,21 +15,15 @@ final class AppState {
     private(set) var historyStore: HistoryStore?
     private(set) var dictionaryStore: DictionaryStore?
     private(set) var learnedCorrectionStore: LearnedCorrectionStore?
-    private(set) var cardStore: CardStore?
 
     let registry = ASREngineRegistry(engines: ASREngineRegistry.makeDefaultEngines())
     let capture = AudioCapture()
     let inserter = TextInserter()
     let hotkeys = HotkeyController()
     let pill = PillController()
-    let notifications = NotificationPresenter()
 
     private(set) var coordinator: DictationCoordinator?
-    private(set) var queueModel: QueueModel?
-    private(set) var queueRunner: QueueRunner?
-    private(set) var dispatcherResolver: (any DispatcherResolving)?
     private(set) var hubWindow: HubWindowController?
-    private(set) var logWindows: LogWindowController?
 
     private var eventTask: Task<Void, Never>?
     /// Post-insert correction learning (created in start(), lives app-long).
@@ -48,42 +42,21 @@ final class AppState {
             let history = HistoryStore(database: db)
             let dictionary = DictionaryStore(database: db)
             let learned = LearnedCorrectionStore(database: db)
-            let cards = CardStore(database: db)
             historyStore = history
             dictionaryStore = dictionary
             learnedCorrectionStore = learned
-            cardStore = cards
 
             let coordinator = DictationCoordinator(
                 capture: capture,
                 registry: registry,
                 inserter: inserter,
                 historyStore: history,
-                dictionaryStore: dictionary,
-                cardStore: cards
+                dictionaryStore: dictionary
             )
             self.coordinator = coordinator
             wireCorrectionLearning(coordinator: coordinator, dictionary: dictionary, learned: learned)
 
-            let resolver = RegistryResolver(registry: DispatcherRegistry.v1())
-            let model = QueueModel(store: cards)
-            let runner = QueueRunner(store: cards, resolver: resolver)
-            queueModel = model
-            queueRunner = runner
-            dispatcherResolver = resolver
-            logWindows = LogWindowController(model: model, runner: runner)
-            model.startObserving()
-
             wirePill(coordinator: coordinator)
-            wireQueueAlerts(coordinator: coordinator, runner: runner, cards: cards)
-
-            Task {
-                let reconciled = (try? await cards.reconcileInterrupted()) ?? 0
-                if reconciled > 0 {
-                    voxiLog.notice("Reconciled \(reconciled) interrupted card(s) to failed")
-                }
-                try? await model.load()
-            }
         } catch {
             lastError = "Database unavailable: \(error.localizedDescription)"
             voxiLog.fault("AppDatabase init failed: \(error.localizedDescription)")
@@ -128,41 +101,8 @@ final class AppState {
         hotkeys.stop()
     }
 
-    /// Show the Hub window, optionally deep-linked to a section and — for the
-    /// queue — a specific card (menu bar + notification taps both land here).
-    func openHub(section: HubSection? = nil, revealCard cardID: UUID? = nil) {
-        hubWindow?.show(section: section, revealCard: cardID)
-    }
-
-    // MARK: - Queue alerts
-
-    /// A queued card raises a pill notice + system notification (no window
-    /// steal); a finished run does the same. Notification taps deep-link to
-    /// the Hub's queue pane. Authorization is requested the first time a card
-    /// is queued (contextual), never at launch.
-    private func wireQueueAlerts(coordinator: DictationCoordinator, runner: QueueRunner, cards: CardStore) {
-        notifications.activate()
-        notifications.onOpen = { [weak self] cardID in
-            self?.openHub(section: .queue, revealCard: cardID)
-        }
-        coordinator.onCardQueued = { [weak self] card in
-            guard let self else { return }
-            let id = card.id
-            let title = card.title
-            self.notifications.requestAuthorizationIfNeeded { [weak self] in
-                self?.notifications.postCardQueued(cardID: id, cardTitle: title)
-            }
-        }
-        runner.onRunFinished = { [weak self] cardID, success, resultText in
-            guard let self else { return }
-            Task { @MainActor in
-                let card = (try? await cards.fetch(id: cardID)) ?? nil
-                let title = card?.title ?? "Task"
-                self.pill.showNotice(success ? "✓ \(title) succeeded" : "✗ \(title) failed")
-                self.notifications.postRunFinished(
-                    cardID: cardID, cardTitle: title, success: success, resultText: resultText)
-            }
-        }
+    func openHub() {
+        hubWindow?.show()
     }
 
     // MARK: - Pill wiring
@@ -251,13 +191,4 @@ final class AppState {
             self.hotkeys.resetChordState()
         }
     }
-}
-
-/// Adapts the Dispatchers module's registry to the CommandQueue's resolver protocol.
-private struct RegistryResolver: DispatcherResolving {
-    let registry: DispatcherRegistry
-    func dispatcher(for id: String) -> (any Dispatcher)? {
-        registry.dispatcher(id: id)
-    }
-    var allDispatchers: [any Dispatcher] { registry.all }
 }

@@ -2,12 +2,11 @@ import AppKit
 import SwiftUI
 
 /// Owns the Hub window: one lazily created NSWindow for the app's lifetime,
-/// summonable from the menu bar and notification taps. Controller-owned (not
-/// a SwiftUI `Window` scene) so AppState can open it and deep-link a section
-/// programmatically — `openWindow` only exists inside a scene's environment.
+/// summonable from the menu bar. Controller-owned (not a SwiftUI `Window`
+/// scene) so AppState can open it programmatically — `openWindow` only exists
+/// inside a scene's environment.
 @MainActor
 final class HubWindowController {
-    let router = HubRouter()
     // App-lifetime peers owned by AppDelegate/AppState; unowned breaks the
     // formal AppState ↔ HubWindowController cycle.
     private unowned let appState: AppState
@@ -19,9 +18,7 @@ final class HubWindowController {
         self.updater = updater
     }
 
-    func show(section: HubSection? = nil, revealCard cardID: UUID? = nil) {
-        if let cardID { router.pendingQueueCardID = cardID }
-        if let section { router.section = section }
+    func show() {
         let window = window ?? makeWindow()
         self.window = window
         window.makeKeyAndOrderFront(nil)
@@ -45,8 +42,7 @@ final class HubWindowController {
         // must hide, not deallocate.
         window.isReleasedWhenClosed = false
         window.backgroundColor = .voxiPaper
-        // Rail 196 + queue list 300 + hairline + ~383 for CardDetailView's
-        // controls row (see DESIGN_SYSTEM.md).
+        // Rail 196 plus room for a pane's header controls (see DESIGN_SYSTEM.md).
         window.contentMinSize = NSSize(width: 880, height: 520)
         if !window.setFrameUsingName("VoxiHubWindow") {
             window.center()
@@ -55,7 +51,7 @@ final class HubWindowController {
         // Both environments are load-bearing: HubRailView reads AppState and
         // UpdaterController; a missing one crashes or blanks the rail.
         window.contentView = NSHostingView(
-            rootView: HubView(router: router)
+            rootView: HubView()
                 .environment(appState)
                 .environment(updater)
         )

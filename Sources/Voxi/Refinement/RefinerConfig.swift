@@ -117,13 +117,6 @@ struct RefinementOutcome: Sendable, Equatable {
     var usedLLM: Bool
 }
 
-/// Result of a chained card refinement. `draft.refinedByLLM` matches whether
-/// the LLM backend actually ran.
-struct CardOutcome: Sendable, Equatable {
-    var draft: CardDraft
-    var refinerID: String
-}
-
 /// Runs the configured LLM refiner when there is one, with automatic
 /// fallback to the rule-based refiner on ANY error — so refinement can never
 /// break the dictation loop.
@@ -160,19 +153,5 @@ struct RefinerChain: Sendable {
         }
         let text = (try? await rules.refine(transcript, context: context)) ?? transcript
         return RefinementOutcome(text: text, refinerID: rules.id, usedLLM: false)
-    }
-
-    func refineCard(from transcript: String, context: RefinementContext) async -> CardOutcome {
-        if let llm {
-            do {
-                var draft = try await llm.refineCard(from: transcript, context: context)
-                draft.refinedByLLM = true
-                return CardOutcome(draft: draft, refinerID: llm.id)
-            } catch {
-                voxiLog.warning("Card refiner \(llm.id) failed, falling back to rules: \(error.localizedDescription)")
-            }
-        }
-        let cleaned = (try? await rules.refine(transcript, context: context)) ?? transcript
-        return CardOutcome(draft: RefinementRules.draftCard(fromCleaned: cleaned), refinerID: rules.id)
     }
 }

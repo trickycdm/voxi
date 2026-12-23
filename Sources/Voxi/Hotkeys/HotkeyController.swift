@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 /// Public face of the hotkey layer. Owns the ModifierChordTap, persists the
-/// three chord bindings in UserDefaults, polls Accessibility trust (there is no
+/// chord bindings in UserDefaults, polls Accessibility trust (there is no
 /// grant notification) to build/tear the tap, and forwards HotkeyEvents to
 /// AppState via an AsyncStream.
 @MainActor
@@ -23,9 +23,6 @@ final class HotkeyController {
     }
     var toggleBinding: ChordBinding {
         didSet { store(toggleBinding, key: Keys.toggle); pushBindings() }
-    }
-    var commandBinding: ChordBinding {
-        didSet { store(commandBinding, key: Keys.command); pushBindings() }
     }
 
     /// Hotkey events in arrival order. Single consumer (AppState).
@@ -47,19 +44,16 @@ final class HotkeyController {
     private enum Keys {
         static let pushToTalk = "hotkey.binding.pushToTalk"
         static let toggle = "hotkey.binding.toggle"
-        static let command = "hotkey.binding.command"
     }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let ptt = Self.loadBinding(key: Keys.pushToTalk, defaults: defaults) ?? .defaultPushToTalk
         let toggle = Self.loadBinding(key: Keys.toggle, defaults: defaults) ?? .defaultToggle
-        let command = Self.loadBinding(key: Keys.command, defaults: defaults) ?? .defaultCommand
         pushToTalkBinding = ptt
         toggleBinding = toggle
-        commandBinding = command
         tap = ModifierChordTap(machine: ChordStateMachine(
-            bindings: .init(pushToTalk: ptt, toggle: toggle, command: command)
+            bindings: .init(pushToTalk: ptt, toggle: toggle)
         ))
         (events, eventContinuation) = AsyncStream.makeStream(of: HotkeyEvent.self)
         // Runs on the tap thread; yield is thread-safe and keeps order.
@@ -124,8 +118,7 @@ final class HotkeyController {
     private func pushBindings() {
         tap.updateBindings(.init(
             pushToTalk: pushToTalkBinding,
-            toggle: toggleBinding,
-            command: commandBinding
+            toggle: toggleBinding
         ))
     }
 

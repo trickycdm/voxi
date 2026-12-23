@@ -7,15 +7,9 @@ private struct StubRefiner: Refiner {
     let id = "stub-llm"
     let displayName = "Stub"
     var result: Result<String, RefinerError> = .success("LLM cleaned text.")
-    var cardResult: Result<CardDraft, RefinerError> =
-        .success(CardDraft(title: "T", summary: "S", prompt: "P", refinedByLLM: false))
 
     func refine(_ transcript: String, context: RefinementContext) async throws -> String {
         try result.get()
-    }
-
-    func refineCard(from transcript: String, context: RefinementContext) async throws -> CardDraft {
-        try cardResult.get()
     }
 
     func testConnection() async throws {}
@@ -108,28 +102,6 @@ private struct StubRefiner: Refiner {
         #expect(chain.activeRefinerID == "rules")
         let outcome = await chain.refine("uh hello there", context: RefinementContext())
         #expect(outcome == RefinementOutcome(text: "Hello there.", refinerID: "rules", usedLLM: false))
-    }
-
-    @Test func cardOutcomeForcesRefinedByLLMTrueOnLLMSuccess() async {
-        // Even if a backend forgets to set the flag, the chain knows an LLM ran.
-        let chain = RefinerChain(llm: StubRefiner(), rules: RuleBasedRefiner())
-        let outcome = await chain.refineCard(from: "build it", context: RefinementContext(mode: .command))
-        #expect(outcome.refinerID == "stub-llm")
-        #expect(outcome.draft.refinedByLLM == true)
-    }
-
-    @Test func cardFallbackDraftsMechanically() async {
-        var stub = StubRefiner()
-        stub.cardResult = .failure(.backendUnavailable("offline"))
-        let chain = RefinerChain(llm: stub, rules: RuleBasedRefiner())
-        let outcome = await chain.refineCard(
-            from: "um, create a tracker app. Put it in repos.",
-            context: RefinementContext(mode: .command)
-        )
-        #expect(outcome.refinerID == "rules")
-        #expect(outcome.draft.refinedByLLM == false)
-        #expect(outcome.draft.title == "Create a tracker app")
-        #expect(outcome.draft.prompt == "Create a tracker app. Put it in repos.")
     }
 
     @Test func configBuiltChainWithRulesBackendHasNoLLM() {

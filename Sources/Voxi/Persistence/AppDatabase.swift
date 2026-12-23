@@ -3,14 +3,12 @@ import GRDB
 
 /// Errors thrown by the persistence layer.
 enum PersistenceError: Error, Equatable {
-    case notFound(UUID)
-    case illegalTransition(from: CardStatus, to: CardStatus)
     /// A stored row contains data the app can no longer interpret.
     case corruptRow(String)
 }
 
 /// Owns the single SQLite connection and its schema. All persisted state
-/// (history, dictionary, action cards) lives in this one database; settings
+/// (history, dictionary, learned corrections) lives in this one database; settings
 /// stay in UserDefaults.
 final class AppDatabase: Sendable {
     let dbQueue: DatabaseQueue
@@ -106,6 +104,11 @@ final class AppDatabase: Sendable {
                 t.column("learnedAt", .datetime).notNull().indexed()
                 t.uniqueKey(["wrong", "right"])
             }
+        }
+
+        // The action-card queue was removed; drop its stored cards.
+        migrator.registerMigration("v4") { db in
+            try db.drop(table: "actionCard")
         }
 
         return migrator

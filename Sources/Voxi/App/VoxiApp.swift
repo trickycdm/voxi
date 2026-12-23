@@ -15,9 +15,8 @@ struct VoxiApp: App {
                 .environment(appDelegate.appState)
         }
         // The Hub is a controller-owned NSWindow (HubWindowController), not a
-        // SwiftUI Window scene: AppState must be able to open it and deep-link
-        // a section from the menu bar and notification taps, and openWindow
-        // only exists inside a scene's environment.
+        // SwiftUI Window scene: AppState must be able to open it, and
+        // openWindow only exists inside a scene's environment.
     }
 }
 
@@ -102,7 +101,6 @@ struct MenuBarContent: View {
         // a chord is rebound in the Hub.
         Text("Push to talk: \(ChordSymbols.render(appState.hotkeys.pushToTalkBinding)) (hold)")
         Text("Hands-free: \(ChordSymbols.render(appState.hotkeys.toggleBinding))")
-        Text("Command mode: \(ChordSymbols.render(appState.hotkeys.commandBinding)) (hold)")
 
         Divider()
 
@@ -110,11 +108,6 @@ struct MenuBarContent: View {
             appState.openHub()
         }
         .keyboardShortcut("h")
-
-        Button("Command Queue") {
-            appState.openHub(section: .queue)
-        }
-        .keyboardShortcut("j")
 
         Divider()
 

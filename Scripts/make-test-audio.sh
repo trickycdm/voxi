@@ -19,7 +19,6 @@ gen simple "Hello world, this is a test of the transcription system."
 gen filler "Um, so I think, uh, we should probably, um, refactor the parser."
 gen correction "Send the report to John. Actually, scratch that. Send the report to Sarah instead."
 gen dictation "The quick brown fox jumps over the lazy dog. New paragraph. Testing punctuation, capitalization, and flow."
-gen command "Create a new web app that tracks my climbing sessions. Use Next JS. Keep it simple. Put it in my repos folder."
 
 # 3 seconds of silence — hallucination-guard fixture
 ffmpeg -y -loglevel error -f lavfi -i anullsrc=r=16000:cl=mono -t 3 -c:a pcm_s16le "$DIR/silence.wav"

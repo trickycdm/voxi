@@ -20,11 +20,6 @@ struct RuleBasedRefiner: Refiner {
         RefinementRules.clean(transcript, dictionary: terms(merging: context))
     }
 
-    func refineCard(from transcript: String, context: RefinementContext) async throws -> CardDraft {
-        let cleaned = RefinementRules.clean(transcript, dictionary: terms(merging: context))
-        return RefinementRules.draftCard(fromCleaned: cleaned)
-    }
-
     func testConnection() async throws {
         // Always available — nothing to test.
     }

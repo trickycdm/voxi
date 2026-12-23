@@ -17,8 +17,6 @@ enum CLIMode {
             case transcribe
             /// Transcribe then run the dictation refinement pass; print the result.
             case dictate
-            /// Transcribe, refine into a card draft, print it as JSON.
-            case command
         }
 
         var wavPath: String
@@ -51,9 +49,11 @@ enum CLIMode {
         }
 
         let pipelineFlags: [String: TranscribeRequest.Pipeline] = [
-            "--transcribe": .transcribe, "--dictate": .dictate, "--command": .command,
+            "--transcribe": .transcribe, "--dictate": .dictate,
         ]
-        guard args.contains(where: { pipelineFlags[$0] != nil }) else { return .notRequested }
+        // Any "--" argument is meant for this harness, so a mistyped or retired
+        // flag fails loudly. Cocoa's own launch arguments use a single dash.
+        guard args.contains(where: { $0.hasPrefix("--") }) else { return .notRequested }
 
         var wavPath: String?
         var pipeline: TranscribeRequest.Pipeline = .transcribe
@@ -63,7 +63,7 @@ enum CLIMode {
         while index < args.count {
             let arg = args[index]
             switch arg {
-            case "--transcribe", "--dictate", "--command", "--engine", "--model":
+            case "--transcribe", "--dictate", "--engine", "--model":
                 index += 1
                 guard index < args.count, !args[index].hasPrefix("--") else {
                     return .invalid("missing value for \(arg)")
@@ -98,7 +98,7 @@ enum CLIMode {
         case .invalid(let why):
             logToStderr("error: \(why)")
             logToStderr("""
-            usage: Voxi --transcribe|--dictate|--command <wav-path> [--engine <id>] [--model <id>]
+            usage: Voxi --transcribe|--dictate <wav-path> [--engine <id>] [--model <id>]
                    Voxi --refine-eval [transcripts.txt]
             """)
             exit(1)
@@ -143,7 +143,7 @@ enum CLIMode {
         var failures = 0
         for (index, evalCase) in cases.enumerated() {
             let start = Date()
-            let outcome = await chain.refine(evalCase.input, context: RefinementContext(mode: .dictation))
+            let outcome = await chain.refine(evalCase.input, context: RefinementContext())
             let elapsed = Date().timeIntervalSince(start)
             let verdict = LocalLLMEvalCorpus.verdict(input: evalCase.input, output: outcome.text)
             let status = verdict.isChatbotResponse ? "FAIL" : "PASS"
@@ -212,21 +212,9 @@ enum CLIMode {
                 print(text)
             case .dictate:
                 let chain = RefinerChain(config: .load())
-                let outcome = await chain.refine(text, context: RefinementContext(mode: .dictation))
+                let outcome = await chain.refine(text, context: RefinementContext())
                 logToStderr("refiner: \(outcome.refinerID)")
                 print(outcome.text)
-            case .command:
-                let chain = RefinerChain(config: .load())
-                let outcome = await chain.refineCard(from: text, context: RefinementContext(mode: .command))
-                logToStderr("refiner: \(outcome.refinerID)")
-                let draft = outcome.draft
-                let payload: [String: String] = [
-                    "title": draft.title, "summary": draft.summary, "prompt": draft.prompt,
-                    "refinedByLLM": String(draft.refinedByLLM),
-                ]
-                let data = try JSONSerialization.data(
-                    withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
-                print(String(data: data, encoding: .utf8)!)
             }
             terminate(0)
         } catch {

@@ -6,7 +6,7 @@ import Testing
     @Test func rendersDefaultBindings() {
         #expect(ChordSymbols.render(.defaultPushToTalk) == "fn")
         #expect(ChordSymbols.render(.defaultToggle) == "fn Space")
-        #expect(ChordSymbols.render(.defaultCommand) == "⌃ fn")
+        #expect(ChordSymbols.render(ChordBinding(control: true, includesFn: true)) == "⌃ fn")
     }
 
     @Test func rendersModifierGlyphsInCanonicalOrder() {

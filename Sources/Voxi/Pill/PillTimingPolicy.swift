@@ -92,20 +92,19 @@ struct PillTimingPolicy: Equatable, Sendable {
     }
 
     /// True when this transition starts a recording session (any non-recording
-    /// state → recording). Mid-session retargets (dictation → command) and
-    /// level ticks are not starts — the device label shows once per session.
+    /// state → recording). Level ticks are not starts — the device label shows
+    /// once per session.
     static func isRecordingStart(from: PillState, to: PillState) -> Bool {
         if case .recording = from { return false }
         if case .recording = to { return true }
         return false
     }
 
-    /// True when the transition only carries a fresh waveform level within the
-    /// same recording mode — the controller updates `level` without re-running
+    /// True when the transition only carries a fresh waveform level within a
+    /// recording — the controller updates `level` without re-running
     /// panel/timer directives (level arrives ~30 Hz).
     static func isLevelOnlyChange(from: PillState, to: PillState) -> Bool {
-        guard case .recording(let oldMode, _) = from,
-              case .recording(let newMode, _) = to else { return false }
-        return oldMode == newMode
+        guard case .recording = from, case .recording = to else { return false }
+        return true
     }
 }

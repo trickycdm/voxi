@@ -604,8 +604,6 @@ private struct HotkeySummaryStep: View {
                          name: "Push to talk", detail: "Hold, speak, release to insert")
                 chordRow(binding: hotkeys.toggleBinding,
                          name: "Hands-free", detail: "Press to start, press again to stop")
-                chordRow(binding: hotkeys.commandBinding,
-                         name: "Command mode", detail: "Dictate a task into the queue")
             }
             .padding(.top, 4)
 

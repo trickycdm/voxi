@@ -5,14 +5,14 @@ struct HistoryEntry: Identifiable, Codable, Equatable, Sendable {
     var id: UUID
     var createdAt: Date
     var rawTranscript: String
-    /// Post-refinement text as inserted (or as carded, for command mode).
+    /// Post-refinement text as inserted.
     var finalText: String
     /// ASREngine.id that produced it.
     var engineID: String
     var modelID: String
     /// Refiner.id used, if any refinement ran.
     var refinerID: String?
-    /// Bundle id of the app the text was inserted into, nil for command mode.
+    /// Bundle id of the app the text was inserted into, if known.
     var targetAppBundleID: String?
     var durationSeconds: Double
 

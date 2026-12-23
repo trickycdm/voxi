@@ -1,11 +1,10 @@
 import Foundation
 import CoreGraphics
 
-/// The three global voice actions Voxi binds chords to.
+/// The global voice actions Voxi binds chords to.
 enum VoiceAction: String, Codable, Sendable, CaseIterable {
     case pushToTalk       // hold to dictate, release to insert
     case toggleDictation  // press to start hands-free, press again to stop
-    case commandMode      // hold to dictate a task into the queue
 }
 
 /// A modifier chord binding (Fn, Ctrl+Opt, Fn+Space, …). KeyboardShortcuts
@@ -24,7 +23,6 @@ struct ChordBinding: Codable, Equatable, Sendable {
 
     static let defaultPushToTalk = ChordBinding(includesFn: true)
     static let defaultToggle = ChordBinding(includesFn: true, keyCode: 49) // Fn+Space
-    static let defaultCommand = ChordBinding(control: true, includesFn: true) // Fn+Ctrl
 
     var isModifierOnly: Bool { keyCode == nil }
     var hasAnyModifier: Bool { control || option || command || shift || includesFn }

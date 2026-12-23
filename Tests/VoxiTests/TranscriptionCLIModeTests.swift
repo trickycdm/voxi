@@ -43,4 +43,8 @@ import Testing
         #expect(CLIMode.parse(["--transcribe", "/tmp/a.wav", "--frobnicate"])
             == .invalid("unknown argument --frobnicate"))
     }
+
+    @Test func retiredCommandFlagIsRejected() {
+        #expect(CLIMode.parse(["--command", "/tmp/a.wav"]) == .invalid("unknown argument --command"))
+    }
 }

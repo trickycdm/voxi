@@ -167,24 +167,6 @@ private func anthropicReply(_ text: String) -> Data {
         #expect(exchange.request.value(forHTTPHeaderField: "Authorization") == nil)
     }
 
-    @Test func openAIRefineCardParsesFencedJSON() async throws {
-        let fenced = "```json\n{\"title\":\"Build app\",\"summary\":\"Builds it\",\"prompt\":\"Build the app\"}\n```"
-        MockURLProtocol.install { _ in (200, openAIReply(fenced)) }
-        let refiner = OpenAICompatRefiner(
-            baseURL: URL(string: "http://localhost:11434")!,
-            model: "llama3.2",
-            session: MockURLProtocol.makeSession()
-        )
-        let draft = try await refiner.refineCard(
-            from: "build the app",
-            context: RefinementContext(mode: .command)
-        )
-        #expect(draft.title == "Build app")
-        #expect(draft.summary == "Builds it")
-        #expect(draft.prompt == "Build the app")
-        #expect(draft.refinedByLLM == true)
-    }
-
     @Test func openAIServerErrorThrows() async {
         MockURLProtocol.install { _ in (500, Data("boom".utf8)) }
         let refiner = OpenAICompatRefiner(
@@ -281,18 +263,6 @@ private func anthropicReply(_ text: String) -> Data {
         #expect(body["model"] as? String == "claude-sonnet-4-5")
     }
 
-    @Test func anthropicRefineCardParsesJSON() async throws {
-        let reply = "Here you go: {\"title\":\"Fix build\",\"summary\":\"Fixes it\",\"prompt\":\"Fix the build\"}"
-        MockURLProtocol.install { _ in (200, anthropicReply(reply)) }
-        let refiner = AnthropicRefiner(apiKey: "k", session: MockURLProtocol.makeSession())
-        let draft = try await refiner.refineCard(
-            from: "fix the build",
-            context: RefinementContext(mode: .command)
-        )
-        #expect(draft.title == "Fix build")
-        #expect(draft.refinedByLLM == true)
-    }
-
     @Test func anthropicErrorStatusThrows() async {
         MockURLProtocol.install { _ in
             (401, Data(#"{"type":"error","error":{"type":"authentication_error"}}"#.utf8))
@@ -338,9 +308,9 @@ private func anthropicReply(_ text: String) -> Data {
             session: MockURLProtocol.makeSession()
         )
         let chain = RefinerChain(llm: llm, rules: RuleBasedRefiner())
-        let outcome = await chain.refineCard(from: "um build the thing", context: RefinementContext(mode: .command))
+        let outcome = await chain.refine("um build the thing", context: RefinementContext())
         #expect(outcome.refinerID == "rules")
-        #expect(outcome.draft.refinedByLLM == false)
-        #expect(outcome.draft.prompt == "Build the thing.")
+        #expect(outcome.usedLLM == false)
+        #expect(outcome.text == "Build the thing.")
     }
 }

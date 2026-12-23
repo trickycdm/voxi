@@ -25,7 +25,7 @@ import Testing
         for evalCase in LocalLLMEvalCorpus.cases {
             let start = Date()
             let output = try await refiner.refine(
-                evalCase.input, context: RefinementContext(mode: .dictation))
+                evalCase.input, context: RefinementContext())
             let elapsed = Date().timeIntervalSince(start)
 
             let verdict = LocalLLMEvalCorpus.verdict(input: evalCase.input, output: output)
@@ -48,7 +48,7 @@ import Testing
 
         // Full path first (also loads the model).
         let fullStart = Date()
-        let fullOutput = try await refiner.refine(input, context: RefinementContext(mode: .dictation))
+        let fullOutput = try await refiner.refine(input, context: RefinementContext())
         let fullElapsed = Date().timeIntervalSince(fullStart)
 
         // Prefill the stable prefix (empty vocabulary = exactly what refine
@@ -56,7 +56,7 @@ import Testing
         await LocalLLMEngine.shared.prefill(
             systemPrefix: LocalLLMPrompts.stablePrefix(vocabulary: []), modelID: modelID)
         let prefilledStart = Date()
-        let prefilledOutput = try await refiner.refine(input, context: RefinementContext(mode: .dictation))
+        let prefilledOutput = try await refiner.refine(input, context: RefinementContext())
         let prefilledElapsed = Date().timeIntervalSince(prefilledStart)
 
         #expect(!prefilledOutput.isEmpty)
@@ -70,7 +70,7 @@ import Testing
         // the full path, not fail.
         await LocalLLMEngine.shared.prefill(
             systemPrefix: LocalLLMPrompts.stablePrefix(vocabulary: ["StaleTerm"]), modelID: modelID)
-        let afterStale = try await refiner.refine(input, context: RefinementContext(mode: .dictation))
+        let afterStale = try await refiner.refine(input, context: RefinementContext())
         #expect(!afterStale.isEmpty)
     }
 
@@ -83,7 +83,7 @@ import Testing
 
         let fillers = try await refiner.refine(
             "um like so the meeting is at 3pm you know on Tuesday",
-            context: RefinementContext(mode: .dictation))
+            context: RefinementContext())
         #expect(!fillers.lowercased().contains("um "))
         #expect(fillers.lowercased().contains("meeting"))
 
@@ -91,7 +91,7 @@ import Testing
         // requirement is that the intended recipient survives cleanup.
         let corrected = try await refiner.refine(
             "send it to Alice scratch that send it to Jordan",
-            context: RefinementContext(mode: .dictation))
+            context: RefinementContext())
         #expect(corrected.lowercased().contains("jordan"))
     }
 }

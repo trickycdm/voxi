@@ -38,18 +38,6 @@ struct AnthropicRefiner: Refiner {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    func refineCard(from transcript: String, context: RefinementContext) async throws -> CardDraft {
-        let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            throw RefinerError.badResponse("empty transcript")
-        }
-        let text = try await complete(
-            system: LLMPrompts.cardSystem(vocabulary: context.vocabulary),
-            user: trimmed
-        )
-        return try LenientJSON.decode(CardPayload.self, from: text).draft
-    }
-
     func testConnection() async throws {
         // Cheapest possible round trip: a 1-token completion validates the
         // key, the model id, and connectivity in one call.

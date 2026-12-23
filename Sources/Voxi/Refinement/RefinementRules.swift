@@ -188,48 +188,6 @@ enum RefinementRules {
         return s + "."
     }
 
-    // MARK: - Card drafting
-
-    /// Mechanical card draft used when no LLM backend is available:
-    /// title = first clause (≤ 48 chars), summary = first sentence,
-    /// prompt = the cleaned transcript verbatim.
-    static func draftCard(fromCleaned cleaned: String) -> CardDraft {
-        let firstSentence = self.firstSentence(of: cleaned)
-        var title = firstClause(of: firstSentence)
-        title = title.trimmingCharacters(in: CharacterSet(charactersIn: " ,.;:!?…"))
-        if title.count > 48 {
-            let head = String(title.prefix(47))
-            if let cut = head.lastIndex(where: { $0.isWhitespace }),
-               head.distance(from: head.startIndex, to: cut) >= 20 {
-                title = String(head[..<cut])
-            } else {
-                title = head
-            }
-            title = title.trimmingCharacters(in: CharacterSet(charactersIn: " ,.;:!?…")) + "…"
-        }
-        return CardDraft(title: title, summary: firstSentence, prompt: cleaned, refinedByLLM: false)
-    }
-
-    static func firstSentence(of text: String) -> String {
-        var i = text.startIndex
-        while i < text.endIndex {
-            if isSentenceTerminator(text[i]) {
-                let next = text.index(after: i)
-                // "Next.js" is not a sentence boundary.
-                if next == text.endIndex || text[next].isWhitespace {
-                    return String(text[...i])
-                }
-            }
-            i = text.index(after: i)
-        }
-        return text
-    }
-
-    private static func firstClause(of sentence: String) -> String {
-        guard let end = sentence.firstIndex(where: { ",;:—".contains($0) }) else { return sentence }
-        return String(sentence[..<end])
-    }
-
     // MARK: - Helpers
 
     private static func isSentenceTerminator(_ ch: Character) -> Bool {

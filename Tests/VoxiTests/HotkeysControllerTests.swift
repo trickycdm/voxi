@@ -16,7 +16,6 @@ import Testing
         let controller = HotkeyController(defaults: scratchDefaults())
         #expect(controller.pushToTalkBinding == .defaultPushToTalk)
         #expect(controller.toggleBinding == .defaultToggle)
-        #expect(controller.commandBinding == .defaultCommand)
         #expect(controller.permissionStatus == .unknown)
     }
 
@@ -33,7 +32,6 @@ import Testing
         let reloaded = HotkeyController(defaults: defaults)
         #expect(reloaded.pushToTalkBinding == custom)
         #expect(reloaded.toggleBinding == customToggle)
-        #expect(reloaded.commandBinding == .defaultCommand) // untouched -> default
     }
 
     @Test func corruptStoredBindingFallsBackToDefault() {

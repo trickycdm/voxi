@@ -50,7 +50,7 @@ final class PillController {
     /// (panel visibility + timers) atomically with the state change.
     func transition(to newState: PillState) {
         if PillTimingPolicy.isLevelOnlyChange(from: state, to: newState) {
-            if case .recording(_, let newLevel) = newState { level = newLevel }
+            if case .recording(let newLevel) = newState { level = newLevel }
             state = newState
             return
         }
@@ -69,7 +69,6 @@ final class PillController {
             armDeviceLabelTimer()
             return
         }
-        if case .recording = to { return }  // mid-session retarget keeps the label as-is
         clearDeviceLabel()
     }
 
@@ -90,25 +89,6 @@ final class PillController {
         deviceLabelTimer?.invalidate()
         deviceLabelTimer = nil
         showsDeviceLabel = false
-    }
-
-    // MARK: Convenience API for AppState
-
-    func showRecording(_ mode: PillState.RecordingMode) {
-        transition(to: .recording(mode: mode, level: level))
-    }
-
-    func showProcessing() {
-        transition(to: .processing)
-    }
-
-    func showNotice(_ message: String) {
-        transition(to: .notice(message))
-    }
-
-    /// Session over: pill lingers briefly, then hides.
-    func finishSession() {
-        transition(to: .idle)
     }
 
     // MARK: Directive execution

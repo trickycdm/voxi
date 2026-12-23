@@ -243,7 +243,7 @@ struct HistoryCardView: View {
     @State private var justCopied = false
 
     private var appName: String {
-        guard let bundleID = entry.targetAppBundleID else { return "Command" }
+        guard let bundleID = entry.targetAppBundleID else { return "Unknown app" }
         return TargetAppInfo.lookup(bundleID: bundleID)?.name ?? bundleID
     }
 

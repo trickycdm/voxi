@@ -1,25 +1,19 @@
 import AppKit
 import Foundation
 
-/// Runs one voice session end-to-end: capture → transcribe → refine →
-/// insert (dictation) or enqueue a card (command). Owned by AppState; kept
-/// separate so the pipeline is readable in one place.
+/// Runs one dictation session end-to-end: capture → transcribe → refine →
+/// insert. Owned by AppState; kept separate so the pipeline is readable in one
+/// place.
 @MainActor
 final class DictationCoordinator {
-    enum SessionKind: Equatable {
-        case dictation
-        case command
-    }
-
-    /// Non-nil while audio is being captured.
-    private(set) var activeSession: SessionKind?
+    /// True while audio is being captured.
+    private(set) var isCapturing = false
 
     private let capture: AudioCapture
     private let registry: ASREngineRegistry
     private let inserter: TextInserter
     private let historyStore: HistoryStore
     private let dictionaryStore: DictionaryStore
-    private let cardStore: CardStore
 
     /// How long `capture.start` took for the current session, for the trace.
     private var micStartDuration: Duration?
@@ -30,7 +24,6 @@ final class DictationCoordinator {
     /// Hooks the shell (pill / menu bar) attaches to. All optional so the
     /// pipeline works headless.
     var onStateChange: ((PillState) -> Void)?
-    var onCardQueued: ((ActionCard) -> Void)?
     /// Fires after a dictation lands in the target app — the shell attaches
     /// the post-insert correction observer here.
     var onInserted: ((_ insertedText: String, _ targetAppBundleID: String?) -> Void)?
@@ -40,46 +33,41 @@ final class DictationCoordinator {
         registry: ASREngineRegistry,
         inserter: TextInserter,
         historyStore: HistoryStore,
-        dictionaryStore: DictionaryStore,
-        cardStore: CardStore
+        dictionaryStore: DictionaryStore
     ) {
         self.capture = capture
         self.registry = registry
         self.inserter = inserter
         self.historyStore = historyStore
         self.dictionaryStore = dictionaryStore
-        self.cardStore = cardStore
     }
 
     // MARK: - Hotkey event entry point
 
     func handle(_ event: HotkeyEvent, hotkeys: HotkeyController) {
         switch event {
-        case .actionBegan(let action):
-            let kind: SessionKind = (action == .commandMode) ? .command : .dictation
-            if activeSession != nil {
-                // Retarget convention from ChordStateMachine: a new actionBegan
-                // while capturing means the same audio continues under the new kind
-                // (Fn PTT upgraded to Fn+Ctrl command, or latched by Fn+Space).
-                activeSession = kind
-                onStateChange?(.recording(mode: kind.pillMode, level: 0))
+        case .actionBegan:
+            if isCapturing {
+                // ChordStateMachine sends a second actionBegan when Fn+Space
+                // latches a running push-to-talk hold: the same audio continues.
+                onStateChange?(.recording(level: 0))
                 return
             }
-            beginSession(kind, hotkeys: hotkeys)
+            beginSession(hotkeys: hotkeys)
 
         case .actionEnded:
-            guard activeSession != nil else { return }
+            guard isCapturing else { return }
             finishSession(hotkeys: hotkeys)
 
         case .cancel, .aborted:
-            guard activeSession != nil else { return }
+            guard isCapturing else { return }
             cancelSession(hotkeys: hotkeys)
         }
     }
 
     // MARK: - Session lifecycle
 
-    private func beginSession(_ kind: SessionKind, hotkeys: HotkeyController) {
+    private func beginSession(hotkeys: HotkeyController) {
         let micStarted = ContinuousClock.now
         do {
             try capture.start(deviceUID: UserDefaults.standard.string(forKey: "audio.inputDeviceUID"))
@@ -89,21 +77,20 @@ final class DictationCoordinator {
             return
         }
         micStartDuration = micStarted.duration(to: .now)
-        activeSession = kind
+        isCapturing = true
         hotkeys.sessionActive = true
         // Physical confirmation the mic is hot; no-op without a Force Touch trackpad.
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-        onStateChange?(.recording(mode: kind.pillMode, level: 0))
+        onStateChange?(.recording(level: 0))
         Task { [weak self] in
             guard let self else { return }
             let terms = await self.loadDictionaryTerms()
             self.dictionaryTerms = terms
             // Warm the on-device refiner's KV cache while the user speaks.
             // Same terms snapshot as process() uses, so the prefilled prefix
-            // matches the generate-time prompt for this session. Command mode
-            // skips it — the local backend hands cards to the rules path.
+            // matches the generate-time prompt for this session.
             let config = RefinerConfig.load()
-            if config.backend == .localLLM, case .dictation = kind {
+            if config.backend == .localLLM {
                 await LocalLLMEngine.shared.prefill(
                     systemPrefix: LocalLLMPrompts.stablePrefix(vocabulary: terms.map(\.canonical)),
                     modelID: config.localModelID
@@ -114,17 +101,17 @@ final class DictationCoordinator {
 
     private func cancelSession(hotkeys: HotkeyController) {
         capture.cancel()
-        activeSession = nil
+        isCapturing = false
         hotkeys.sessionActive = false
         onStateChange?(.idle)
         voxiLog.info("Dictation cancelled")
     }
 
     private func finishSession(hotkeys: HotkeyController) {
-        guard let kind = activeSession else { return }
+        guard isCapturing else { return }
         // Taken now: a new session may overwrite micStartDuration while this one processes.
         let trace = PipelineTrace(released: .now, micStart: micStartDuration)
-        activeSession = nil
+        isCapturing = false
         onStateChange?(.processing)
 
         // Note the app dictated into *before* any await. This is only used for the
@@ -136,13 +123,11 @@ final class DictationCoordinator {
             guard let self else { return }
             let audio = await self.capture.stop()
             hotkeys.sessionActive = false
-            await self.process(audio: audio, kind: kind, targetApp: targetApp, trace: trace)
+            await self.process(audio: audio, targetApp: targetApp, trace: trace)
         }
     }
 
-    private func process(
-        audio: CapturedAudio, kind: SessionKind, targetApp: String?, trace: PipelineTrace
-    ) async {
+    private func process(audio: CapturedAudio, targetApp: String?, trace: PipelineTrace) async {
         let loudestRMS = audio.loudestWindowRMS
         let verdict = SignalGuard.verdict(peak: audio.peakLevel, rms: loudestRMS, duration: audio.duration)
         guard verdict == .speech else {
@@ -178,55 +163,23 @@ final class DictationCoordinator {
             let chain = RefinerChain(config: .load(), dictionary: { terms })
             let modelID = registry.selectedModelID(for: engine.id) ?? ""
 
-            switch kind {
-            case .dictation:
-                let refineStarted = ContinuousClock.now
-                let outcome = await chain.refine(
-                    trimmed,
-                    context: RefinementContext(mode: .dictation, vocabulary: vocabulary)
-                )
-                trace.record(.refine, from: refineStarted)
-                guard !outcome.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    onStateChange?(.notice("Nothing transcribed"))
-                    return
-                }
-                try await delivery(targetApp: targetApp, trace: trace).deliver(HistoryEntry(
-                    rawTranscript: trimmed,
-                    finalText: outcome.text,
-                    engineID: engine.id,
-                    modelID: modelID,
-                    refinerID: outcome.refinerID,
-                    targetAppBundleID: targetApp,
-                    durationSeconds: audio.duration
-                ))
-
-            case .command:
-                let outcome = await chain.refineCard(
-                    from: trimmed,
-                    context: RefinementContext(mode: .command, vocabulary: vocabulary)
-                )
-                let card = ActionCard(
-                    title: outcome.draft.title,
-                    summary: outcome.draft.summary,
-                    prompt: outcome.draft.prompt,
-                    rawTranscript: trimmed,
-                    refinedByLLM: outcome.draft.refinedByLLM,
-                    dispatcherID: DispatcherRegistry.defaultDispatcherID,
-                    paramsJSON: Self.defaultCardParams()
-                )
-                try await cardStore.insert(card)
-                onStateChange?(.notice("Queued: \(card.title)"))
-                onCardQueued?(card)
-                try await historyStore.save(HistoryEntry(
-                    rawTranscript: trimmed,
-                    finalText: card.prompt,
-                    engineID: engine.id,
-                    modelID: modelID,
-                    refinerID: outcome.refinerID,
-                    targetAppBundleID: nil,
-                    durationSeconds: audio.duration
-                ))
+            let refineStarted = ContinuousClock.now
+            let outcome = await chain.refine(
+                trimmed, context: RefinementContext(vocabulary: vocabulary))
+            trace.record(.refine, from: refineStarted)
+            guard !outcome.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                onStateChange?(.notice("Nothing transcribed"))
+                return
             }
+            try await delivery(targetApp: targetApp, trace: trace).deliver(HistoryEntry(
+                rawTranscript: trimmed,
+                finalText: outcome.text,
+                engineID: engine.id,
+                modelID: modelID,
+                refinerID: outcome.refinerID,
+                targetAppBundleID: targetApp,
+                durationSeconds: audio.duration
+            ))
         } catch let failure as DictationDelivery.Failure {
             voxiLog.error("Insertion failed: \(failure.underlying.localizedDescription, privacy: .private)")
             onStateChange?(.notice(failure.localizedDescription))
@@ -264,24 +217,5 @@ final class DictationCoordinator {
     private func loadDictionaryTerms() async -> [DictionaryTerm] {
         guard let entries = try? await dictionaryStore.all() else { return [] }
         return entries.map { DictionaryTerm(canonical: $0.term, variants: $0.variants) }
-    }
-
-    /// Pre-fill the card's working directory from the recent-dirs MRU so a
-    /// card is dispatchable with one click when the user works in one repo.
-    private static func defaultCardParams() -> String {
-        let recent = UserDefaults.standard.stringArray(forKey: "voxi.recentDirs")?.first ?? ""
-        let params = ["workingDirectory": recent]
-        guard let data = try? JSONEncoder().encode(params),
-              let json = String(data: data, encoding: .utf8) else { return "{}" }
-        return json
-    }
-}
-
-private extension DictationCoordinator.SessionKind {
-    var pillMode: PillState.RecordingMode {
-        switch self {
-        case .dictation: .dictation
-        case .command: .command
-        }
     }
 }

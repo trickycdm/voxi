@@ -37,7 +37,7 @@ final class OnboardingModel {
         case speechModel    // download the recommended ASR model
         case refiner        // optional on-device LLM polish (opt-in download)
         case corrections    // correction learning consent (default-on toggle)
-        case hotkeys        // summary of the three default chords
+        case hotkeys        // summary of the default chords
     }
 
     static let completedDefaultsKey = "onboarding.completed"

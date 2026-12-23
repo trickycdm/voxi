@@ -3,7 +3,7 @@ import GRDB
 
 // GRDB conformances for the frozen record structs. Hand-written (rather than
 // Codable-derived) so the storage format is explicit: UUIDs persist as
-// lowercased strings, `variants` as JSON text, `status` as its raw value.
+// lowercased strings, `variants` as JSON text.
 
 extension HistoryEntry: FetchableRecord, PersistableRecord {
     static let databaseTableName = "history"
@@ -94,58 +94,5 @@ extension DictionaryEntry: FetchableRecord, PersistableRecord {
         container["term"] = term
         container["variants"] = String(decoding: try JSONEncoder().encode(variants), as: UTF8.self)
         container["createdAt"] = createdAt
-    }
-}
-
-extension ActionCard: FetchableRecord, PersistableRecord {
-    static let databaseTableName = "actionCard"
-
-    enum Columns {
-        static let uuid = Column("uuid")
-        static let createdAt = Column("createdAt")
-        static let status = Column("status")
-    }
-
-    init(row: Row) throws {
-        var card = ActionCard(
-            id: row["uuid"],
-            createdAt: row["createdAt"],
-            title: row["title"],
-            summary: row["summary"],
-            prompt: row["prompt"],
-            rawTranscript: row["rawTranscript"],
-            refinedByLLM: row["refinedByLLM"],
-            dispatcherID: row["dispatcherID"],
-            paramsJSON: row["paramsJSON"]
-        )
-        let statusRaw: String = row["status"]
-        guard let status = CardStatus(rawValue: statusRaw) else {
-            throw PersistenceError.corruptRow("actionCard.status has unknown value: \(statusRaw)")
-        }
-        card.status = status
-        card.log = row["log"]
-        card.exitCode = row["exitCode"]
-        card.dispatchedAt = row["dispatchedAt"]
-        card.finishedAt = row["finishedAt"]
-        card.sessionID = row["sessionID"]
-        self = card
-    }
-
-    func encode(to container: inout PersistenceContainer) throws {
-        container["uuid"] = id.uuidString.lowercased()
-        container["createdAt"] = createdAt
-        container["title"] = title
-        container["summary"] = summary
-        container["prompt"] = prompt
-        container["rawTranscript"] = rawTranscript
-        container["refinedByLLM"] = refinedByLLM
-        container["status"] = status.rawValue
-        container["dispatcherID"] = dispatcherID
-        container["paramsJSON"] = paramsJSON
-        container["log"] = log
-        container["exitCode"] = exitCode
-        container["dispatchedAt"] = dispatchedAt
-        container["finishedAt"] = finishedAt
-        container["sessionID"] = sessionID
     }
 }

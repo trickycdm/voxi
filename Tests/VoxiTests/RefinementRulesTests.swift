@@ -169,7 +169,7 @@ import Testing
 
     @Test func vocabularyFlowsThroughRefinerContext() async throws {
         let refiner = RuleBasedRefiner()
-        let context = RefinementContext(mode: .dictation, vocabulary: ["WhisperKit"])
+        let context = RefinementContext(vocabulary: ["WhisperKit"])
         let out = try await refiner.refine("use whisperkit for transcription", context: context)
         #expect(out == "Use WhisperKit for transcription.")
     }
@@ -186,39 +186,7 @@ import Testing
     }
 }
 
-@Suite struct RefinementCardDraftTests {
-    @Test func draftFieldsFromCleanedTranscript() async throws {
-        let refiner = RuleBasedRefiner()
-        let input = "um, create a climbing tracker app, keep it simple. Put it in my repos folder."
-        let draft = try await refiner.refineCard(from: input, context: RefinementContext(mode: .command))
-        #expect(draft.title == "Create a climbing tracker app")
-        #expect(draft.summary == "Create a climbing tracker app, keep it simple.")
-        #expect(draft.prompt == "Create a climbing tracker app, keep it simple. Put it in my repos folder.")
-        #expect(draft.refinedByLLM == false)
-    }
-
-    @Test func titleTrimmedToLimitAtWordBoundary() {
-        let cleaned = "Create a brand new web application that tracks all of my climbing sessions forever."
-        let draft = RefinementRules.draftCard(fromCleaned: cleaned)
-        #expect(draft.title.count <= 48)
-        #expect(draft.title.hasSuffix("…"))
-        #expect(!draft.title.contains(" that tracks all of my climbing sessions"))
-    }
-
-    @Test func shortTitleKeptVerbatimWithoutPunctuation() {
-        let draft = RefinementRules.draftCard(fromCleaned: "Fix the build.")
-        #expect(draft.title == "Fix the build")
-        #expect(draft.summary == "Fix the build.")
-    }
-
-    @Test func emptyTranscriptYieldsEmptyDraft() async throws {
-        let refiner = RuleBasedRefiner()
-        let draft = try await refiner.refineCard(from: "  ", context: RefinementContext(mode: .command))
-        #expect(draft.title.isEmpty)
-        #expect(draft.prompt.isEmpty)
-        #expect(draft.refinedByLLM == false)
-    }
-
+@Suite struct RuleBasedRefinerConnectionTests {
     @Test func rulesRefinerTestConnectionAlwaysSucceeds() async throws {
         try await RuleBasedRefiner().testConnection()
     }

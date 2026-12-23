@@ -120,14 +120,6 @@ import Testing
 }
 
 @Suite struct LocalRefinerTests {
-    @Test func refineCardThrowsImmediately() async {
-        let refiner = LocalRefiner(modelID: LocalLLMCatalog.recommended.id)
-        await #expect(throws: RefinerError.self) {
-            _ = try await refiner.refineCard(
-                from: "do the thing", context: RefinementContext(mode: .command))
-        }
-    }
-
     @Test func chainFallsBackToRulesWhenLocalRefinerThrows() async {
         // The real LocalRefiner throws whenever its model isn't on disk —
         // exercising exactly the fallback invariant.
@@ -136,15 +128,10 @@ import Testing
             rules: RuleBasedRefiner()
         )
         let outcome = await chain.refine(
-            "um hello world", context: RefinementContext(mode: .dictation))
+            "um hello world", context: RefinementContext())
         #expect(outcome.refinerID == "rules")
         #expect(outcome.usedLLM == false)
         #expect(!outcome.text.isEmpty)
-
-        let card = await chain.refineCard(
-            from: "do the thing", context: RefinementContext(mode: .command))
-        #expect(card.refinerID == "rules")
-        #expect(card.draft.refinedByLLM == false)
     }
 
     @Test func factoryReturnsNilWhenModelAbsent() {

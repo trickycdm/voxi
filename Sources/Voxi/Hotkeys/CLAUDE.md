@@ -4,7 +4,7 @@
 
 ## Purpose & boundary
 
-Detects the global modifier chords (hold-fn PTT, fn+Space toggle, fn+⌃ command, Esc cancel), persists bindings, and polls Accessibility trust. All *decision* logic is in the pure `ChordStateMachine`; `ModifierChordTap` owns the single tap and the thread it runs on; `HotkeyController` is the public face. Consumers get an `AsyncStream<HotkeyEvent>` and never see CGEvents.
+Detects the global modifier chords (hold-fn PTT, fn+Space toggle, Esc cancel), persists bindings, and polls Accessibility trust. All *decision* logic is in the pure `ChordStateMachine`; `ModifierChordTap` owns the single tap and the thread it runs on; `HotkeyController` is the public face. Consumers get an `AsyncStream<HotkeyEvent>` and never see CGEvents.
 
 ## Public surface
 

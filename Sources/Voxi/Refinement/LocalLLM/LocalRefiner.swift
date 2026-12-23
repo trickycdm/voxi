@@ -108,14 +108,6 @@ struct LocalRefiner: Refiner {
         )
     }
 
-    /// Reliable JSON from a sub-1B quantized model is not achievable, and a
-    /// failed attempt costs up to the full timeout before the chain falls
-    /// back. Throwing immediately hands card drafting to the mechanical
-    /// `RefinementRules.draftCard` path with honest `refinedByLLM = false`.
-    func refineCard(from transcript: String, context: RefinementContext) async throws -> CardDraft {
-        throw RefinerError.backendUnavailable("on-device model does not draft cards")
-    }
-
     func testConnection() async throws {
         guard let descriptor = LocalLLMCatalog.descriptor(for: modelID) else {
             throw RefinerError.backendUnavailable("unknown model '\(modelID)'")

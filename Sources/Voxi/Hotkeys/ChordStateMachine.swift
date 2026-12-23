@@ -73,21 +73,19 @@ extension HotkeyEvent: Equatable {
 ///
 /// Semantics AppState must honor:
 /// - `.actionBegan(X)` while a capture is already running (from an earlier
-///   `.actionBegan(Y)`) retargets the running session to X. This happens when a
-///   held Fn chord upgrades to Fn+Ctrl (command), or Fn+Space converts a
-///   tentative push-to-talk hold into the toggle latch — audio keeps flowing.
+///   `.actionBegan(Y)`) continues the running session. This happens when Fn+Space
+///   converts a tentative push-to-talk hold into the toggle latch — audio keeps
+///   flowing.
 /// - `.aborted` means the chord turned out to be ordinary modifier use
 ///   (e.g. Fn+arrow): discard the capture buffer silently.
 struct ChordStateMachine: Sendable {
     struct Bindings: Sendable, Equatable {
         var pushToTalk: ChordBinding?
         var toggle: ChordBinding?
-        var command: ChordBinding?
 
         static let defaults = Bindings(
             pushToTalk: .defaultPushToTalk,
-            toggle: .defaultToggle,
-            command: .defaultCommand
+            toggle: .defaultToggle
         )
     }
 
@@ -105,7 +103,7 @@ struct ChordStateMachine: Sendable {
     private var activeHoldModifiers: ChordModifiers = []
     private var toggleLatched = false
     /// After a session ends/aborts with modifiers still down, ignore chords until
-    /// everything is released — stops Fn+Ctrl release order from re-arming Fn PTT.
+    /// everything is released — stops the release order of a multi-key chord from re-arming PTT.
     private var needsAllUp = false
     /// keyDowns we swallowed whose matching keyUps must be swallowed too
     /// (fixed slots — at most Esc + the toggle key can be in flight).
@@ -177,7 +175,7 @@ struct ChordStateMachine: Sendable {
             if m == activeHoldModifiers { return nil }
             if m.isSuperset(of: activeHoldModifiers) {
                 // Extra modifier on top of the held chord: upgrade when the new
-                // set is exactly another modifier-only binding (Fn → Fn+Ctrl);
+                // set is exactly another modifier-only binding (Ctrl → Ctrl+Opt);
                 // otherwise keep holding — a bound keyDown may still follow.
                 if let (newAction, newMods) = modifierOnlyMatch(m), newAction != action {
                     activeHold = newAction
@@ -220,9 +218,6 @@ struct ChordStateMachine: Sendable {
         guard !m.isEmpty else { return nil }
         if let b = bindings.pushToTalk, b.isModifierOnly, m == b.chordModifiers {
             return (.pushToTalk, m)
-        }
-        if let b = bindings.command, b.isModifierOnly, m == b.chordModifiers {
-            return (.commandMode, m)
         }
         if let b = bindings.toggle, b.isModifierOnly, m == b.chordModifiers {
             return (.toggleDictation, m)

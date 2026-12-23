@@ -18,6 +18,7 @@
 - **Exactly one `CGEventTap` serves all chords** (`ModifierChordTap`). Do not add a second tap; add chord logic to the pure `ChordStateMachine` instead.
 - **Re-enable the tap on `.tapDisabledByTimeout` / `.tapDisabledByUserInput`** — without this every hotkey dies silently and permanently. The handling lives in the tap callback; never remove it.
 - **The tap callback sits on every keystroke system-wide: it must stay allocation-free and fast.** Extract scalars, feed the state machine, return.
+- **The tap runs on a dedicated thread and run loop, not the main one.** It is an active tap, so keystrokes in every app wait for the callback; on the main run loop any UI stall delayed typing system-wide. The callback never waits on the main thread.
 - **Returning nil from the callback swallows the event for every app.** Only done for Esc / fn+Space during an active dictation session. Adding a new swallow needs explicit justification.
 - **Physical fn key = `flagsChanged && keyCode == 63`.** The Globe system action (`AppleFnUsageType`) fires independently and cannot be swallowed — onboarding warns the user to set it to "Do Nothing"; don't try to suppress it in code.
 - **Accessibility permission only** — the tap configuration deliberately avoids needing Input Monitoring. `CGEvent.tapCreate` returns nil when untrusted; `HotkeyController` polls `AXIsProcessTrusted()` (there is no grant notification) and rebuilds the tap on the flip.

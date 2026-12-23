@@ -4,7 +4,7 @@
 
 ## Purpose & boundary
 
-Detects the global modifier chords (hold-fn PTT, fn+Space toggle, fn+⌃ command, Esc cancel), persists bindings, and polls Accessibility trust. All *decision* logic is in the pure `ChordStateMachine`; `ModifierChordTap` owns the single tap; `HotkeyController` is the public face. Consumers get an `AsyncStream<HotkeyEvent>` and never see CGEvents.
+Detects the global modifier chords (hold-fn PTT, fn+Space toggle, fn+⌃ command, Esc cancel), persists bindings, and polls Accessibility trust. All *decision* logic is in the pure `ChordStateMachine`; `ModifierChordTap` owns the single tap and the thread it runs on; `HotkeyController` is the public face. Consumers get an `AsyncStream<HotkeyEvent>` and never see CGEvents.
 
 ## Public surface
 
@@ -18,6 +18,14 @@ Detects the global modifier chords (hold-fn PTT, fn+Space toggle, fn+⌃ command
 - **Never remove the `.tapDisabledByTimeout`/`.tapDisabledByUserInput` re-enable** — without it all hotkeys die silently and permanently.
 - Swallowing events (returning nil) affects every app: only Esc and fn+Space during an active session are swallowed; new swallows need explicit justification.
 - Permission is polled (`AXIsProcessTrusted()`, 1 s timer) because macOS provides no grant notification; the tap is built/torn on the flip.
+
+## Threading
+
+- The tap runs on its own thread and run loop (`com.colin.voxi.event-tap`), never the main one: it is an active tap, so a stalled main thread would otherwise delay typing in every app. The thread is created on first `start()` and lives as long as the app.
+- The callback must never wait on the main thread or use `MainActor.assumeIsolated`. State shared with the main actor sits behind one unfair lock in `ModifierChordTap`; events are delivered after the lock is released.
+- `stop()` hops to the tap thread and waits, so teardown never overlaps a callback.
+- `onEvent` is `@Sendable` and called on the tap thread.
+- Keep the 1 s permission poll: a revoked grant with a live tap can stall keyboard input until the tap is removed.
 
 ## Gotchas
 

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 @testable import Voxi
@@ -42,21 +43,25 @@ import Testing
         #expect(controller.pushToTalkBinding == .defaultPushToTalk)
     }
 
-    @Test func eventsFlowThroughStreamAndHandler() async {
+    @Test func holdFnOffTheMainThreadStreamsBeganThenEnded() async {
         let controller = HotkeyController(defaults: scratchDefaults())
-        var handled: [HotkeyEvent] = []
-        controller.eventHandler = { handled.append($0) }
+        let tap = controller.tap // never start()ed: no real tap in tests
 
-        // The tap is not running in tests (no Accessibility); drive the same
-        // delivery path the tap uses via the internal machinery is not exposed,
-        // so verify the stream finishes cleanly on stop().
-        controller.stop()
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInteractive).async {
+                _ = tap.process(kind: .flagsChanged, keyCode: 63,
+                                flags: CGEventFlags.maskSecondaryFn.rawValue, isRepeat: false)
+                _ = tap.process(kind: .flagsChanged, keyCode: 63, flags: 0, isRepeat: false)
+                continuation.resume()
+            }
+        }
+        controller.stop() // finishes the stream
+
         var streamed: [HotkeyEvent] = []
         for await event in controller.events {
             streamed.append(event)
         }
-        #expect(streamed.isEmpty)
-        #expect(handled.isEmpty)
+        #expect(streamed == [.actionBegan(.pushToTalk), .actionEnded(.pushToTalk)])
     }
 
     @Test func fnUsageTypeReadDoesNotCrash() {

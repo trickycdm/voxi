@@ -5,7 +5,7 @@ import Observation
 /// Public face of the hotkey layer. Owns the ModifierChordTap, persists the
 /// three chord bindings in UserDefaults, polls Accessibility trust (there is no
 /// grant notification) to build/tear the tap, and forwards HotkeyEvents to
-/// AppState via an AsyncStream and/or a handler closure.
+/// AppState via an AsyncStream.
 @MainActor
 @Observable
 final class HotkeyController {
@@ -30,8 +30,6 @@ final class HotkeyController {
 
     /// Hotkey events in arrival order. Single consumer (AppState).
     let events: AsyncStream<HotkeyEvent>
-    /// Optional synchronous delivery, fired in addition to `events`.
-    var eventHandler: ((HotkeyEvent) -> Void)?
 
     /// Mirror of the app-level session state (recording/processing) so the tap
     /// swallows Esc for the whole session, not just while a chord is down.
@@ -41,7 +39,8 @@ final class HotkeyController {
     }
 
     private let defaults: UserDefaults
-    private let tap: ModifierChordTap
+    /// Internal so tests can drive events without a real tap.
+    let tap: ModifierChordTap
     private let eventContinuation: AsyncStream<HotkeyEvent>.Continuation
     private var pollTimer: Timer?
 
@@ -63,9 +62,9 @@ final class HotkeyController {
             bindings: .init(pushToTalk: ptt, toggle: toggle, command: command)
         ))
         (events, eventContinuation) = AsyncStream.makeStream(of: HotkeyEvent.self)
-        tap.onEvent = { [weak self, eventContinuation] event in
+        // Runs on the tap thread; yield is thread-safe and keeps order.
+        tap.onEvent = { @Sendable [eventContinuation] event in
             eventContinuation.yield(event)
-            self?.eventHandler?(event)
         }
     }
 
@@ -78,6 +77,7 @@ final class HotkeyController {
             // Scheduled on the main run loop, so main-actor isolation holds.
             MainActor.assumeIsolated { self?.refreshTrust() }
         }
+        timer.tolerance = 0.2 // lets the system group wake-ups
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
     }
@@ -87,7 +87,7 @@ final class HotkeyController {
         pollTimer = nil
         tap.stop()
         eventContinuation.finish()
-        permissionStatus = .unknown
+        setPermissionStatus(.unknown)
     }
 
     /// Ends any keyboard-side session state (active hold or toggle latch).
@@ -107,10 +107,17 @@ final class HotkeyController {
 
     private func refreshTrust() {
         if AXIsProcessTrusted() {
-            permissionStatus = tap.start() ? .active : .tapFailed
+            setPermissionStatus(tap.start() ? .active : .tapFailed)
         } else {
             tap.stop()
-            permissionStatus = .waitingForTrust
+            setPermissionStatus(.waitingForTrust)
+        }
+    }
+
+    /// Writes only on change, so the 1s poll doesn't invalidate SwiftUI.
+    private func setPermissionStatus(_ status: PermissionStatus) {
+        if permissionStatus != status {
+            permissionStatus = status
         }
     }
 

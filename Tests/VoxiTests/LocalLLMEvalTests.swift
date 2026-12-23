@@ -22,6 +22,8 @@ import Testing
             "download the recommended model in the Hub before running the eval")
 
         let refiner = LocalRefiner(modelID: modelID)
+        // The generation limit does not cover loading the model.
+        try await LocalLLMEngine.shared.ensureLoaded(modelID: modelID)
         for evalCase in LocalLLMEvalCorpus.cases {
             let start = Date()
             let output = try await refiner.refine(

@@ -175,7 +175,8 @@ enum CLIMode {
             cases = LocalLLMEvalCorpus.cases
         }
 
-        let chain = refineEvalChain(backend: backend, model: model)
+        var chain = refineEvalChain(backend: backend, model: model)
+        chain.policy = nil // measure the model at every length
         logToStderr("refiner under eval: \(chain.activeRefinerID) \(model ?? "")")
         if chain.llm == nil {
             if let backend, backend != .rules {

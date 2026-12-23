@@ -1,19 +1,20 @@
 import Foundation
 
-/// Which refiner backend the user selected in Settings.
+/// Which refiner backend the user selected in Settings. Declaration order is
+/// the order Settings lists them in.
 enum RefinerBackendID: String, Codable, CaseIterable, Sendable {
     case rules
-    case localLLM = "local-llm"
     case apple
+    case localLLM = "local-llm"
     case openAICompat = "openai-compat"
     case anthropic
 
     var displayName: String {
         switch self {
-        case .rules: "Rule-based (offline)"
-        case .localLLM: "On-device LLM (no setup)"
-        case .apple: "Apple on-device model (macOS 26+)"
-        case .openAICompat: "Server (OpenAI-compatible)"
+        case .rules: "Built-in cleanup"
+        case .apple: "Apple's on-device model"
+        case .localLLM: "Qwen on-device model"
+        case .openAICompat: "Your own server"
         case .anthropic: "Anthropic API"
         }
     }
@@ -141,6 +142,8 @@ struct RefinementOutcome: Sendable, Equatable {
 struct RefinerChain: Sendable {
     let llm: (any Refiner)?
     let rules: RuleBasedRefiner
+    /// Which dictations reach `llm`; nil sends every one.
+    var policy: ModelUsePolicy?
 
     init(
         config: RefinerConfig,
@@ -149,6 +152,7 @@ struct RefinerChain: Sendable {
     ) {
         self.llm = config.makeLLMRefiner(session: session)
         self.rules = RuleBasedRefiner(dictionary: dictionary)
+        self.policy = .dictation
     }
 
     /// Direct injection, primarily for tests.
@@ -166,7 +170,7 @@ struct RefinerChain: Sendable {
 
     func refine(_ transcript: String, context: RefinementContext) async -> RefinementOutcome {
         var fallback: RefinementOutcome.Fallback?
-        if let llm {
+        if let llm, policy?.allows(transcript) != false {
             do {
                 let output = try await llm.refine(transcript, context: context)
                 let terms = rules.terms(merging: context)

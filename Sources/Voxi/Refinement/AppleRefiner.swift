@@ -108,7 +108,8 @@ struct AppleRefiner: Refiner {
         case guided
     }
 
-    static let generationTimeout: Duration = .seconds(15)
+    /// Past this the user is better served by the rules.
+    static let generationTimeout: Duration = .seconds(3)
 
     let id = "apple"
     let displayName = "Apple on-device model"
@@ -135,21 +136,16 @@ struct AppleRefiner: Refiner {
 
         let reply: String
         do {
-            reply = try await withThrowingTaskGroup(of: String.self) { group in
-                group.addTask {
-                    if guided {
-                        return try await session.respond(
-                            to: prompt, generating: CleanedTranscript.self, options: options
-                        ).content.text
-                    }
-                    return try await session.respond(to: prompt, options: options).content
+            reply = try await Deadline.run(
+                Self.generationTimeout,
+                timeoutError: RefinerError.backendUnavailable("Apple model timed out")
+            ) {
+                if guided {
+                    return try await session.respond(
+                        to: prompt, generating: CleanedTranscript.self, options: options
+                    ).content.text
                 }
-                group.addTask {
-                    try await Task.sleep(for: Self.generationTimeout)
-                    throw RefinerError.backendUnavailable("Apple model timed out")
-                }
-                defer { group.cancelAll() }
-                return try await group.next() ?? ""
+                return try await session.respond(to: prompt, options: options).content
             }
         } catch let error as RefinerError {
             throw error

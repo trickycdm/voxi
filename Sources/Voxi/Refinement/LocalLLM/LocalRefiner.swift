@@ -93,7 +93,7 @@ enum LocalLLMPrompts {
 /// On-device GGUF refiner backend. All inference happens in-process via
 /// `LocalLLMEngine.shared`; nothing leaves the machine.
 struct LocalRefiner: Refiner {
-    static let generationTimeout: TimeInterval = 15
+    static let generationTimeout: TimeInterval = 3
 
     let id = "local-llm"
     let displayName = "On-device LLM"

@@ -13,7 +13,8 @@ import LLM
 ///
 /// The `LLM` instance never escapes this actor — that is what satisfies
 /// strict concurrency with a non-Sendable model type. Generation runs on the
-/// actor; a timeout races it with a sleeping child task. On timeout the
+/// actor; `Deadline` returns on
+/// time without waiting for it. On timeout the
 /// in-flight llama loop may keep running to completion in the background
 /// (llama doesn't observe cancellation mid-token); `isGenerating` makes the
 /// next call fail fast to the rules refiner instead of queueing behind it.
@@ -150,7 +151,6 @@ actor LocalLLMEngine {
         guard !isGenerating else { throw EngineError.busy }
         guard let box else { throw EngineError.loadFailed(loadedModelID ?? "none") }
         isGenerating = true
-        defer { isGenerating = false }
 
         // A matching prefilled context skips re-evaluating the prompt head;
         // any mismatch (dictionary changed mid-recording, model switched)
@@ -162,26 +162,26 @@ actor LocalLLMEngine {
             return prepared.plan.completionInput(for: system, userInput: user)
         }()
 
-        let raw = try await withThrowingTaskGroup(of: String.self) { group in
-            group.addTask {
-                if let preparedInput {
-                    return await box.generateFromPrepared(completionInput: preparedInput)
-                }
-                return await box.generate(system: system, user: user)
+        // `isGenerating` is cleared by the generation itself, so one that
+        // outlives its deadline keeps the next call off the model.
+        let raw = try await Deadline.run(.seconds(timeout), timeoutError: EngineError.timedOut) {
+            let output = if let preparedInput {
+                await box.generateFromPrepared(completionInput: preparedInput)
+            } else {
+                await box.generate(system: system, user: user)
             }
-            group.addTask {
-                try await Task.sleep(for: .seconds(timeout))
-                throw EngineError.timedOut
-            }
-            guard let first = try await group.next() else { throw EngineError.emptyOutput }
-            group.cancelAll()
-            return first
+            await self.generationFinished()
+            return output
         }
 
         let cleaned = Self.stripThinkBlocks(raw)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { throw EngineError.emptyOutput }
         return cleaned
+    }
+
+    private func generationFinished() {
+        isGenerating = false
     }
 
     /// Warms the KV cache with the stable prompt head while the user is still
@@ -197,7 +197,8 @@ actor LocalLLMEngine {
         guard let box else { return }
         isGenerating = true
         defer { isGenerating = false }
-        if let plan = await box.preparePrefill(systemPrefix: systemPrefix) {
+        // The model may have been unloaded or swapped while this ran.
+        if let plan = await box.preparePrefill(systemPrefix: systemPrefix), self.box === box {
             prepared = PreparedContext(modelID: modelID, plan: plan)
         }
     }

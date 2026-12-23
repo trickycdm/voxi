@@ -94,6 +94,67 @@ import Testing
     }
 }
 
+@Suite struct RefinementLongCorrectionTests {
+    /// Regression: unpunctuated speech is one sentence, and "scratch that"
+    /// deleted all of it, the ban on publishing included.
+    @Test func publishingBanSurvives() {
+        let input = "right so for the release I need you to bump the version to zero point eight point zero in project dot yml and then um run xcodegen generate and then run the full test suite and if anything fails stop and tell me do not try to fix it yourself and do not publish the DMG under any circumstances until I've had a look at it actually scratch that last bit you can publish it as long as the release script is completely green and the appcast has been updated"
+        let out = RefinementRules.clean(input)
+        #expect(out.contains("do not publish the DMG under any circumstances"))
+        #expect(out.contains("actually scratch that last bit"))
+        #expect(out.hasPrefix("Right so for the release"))
+    }
+
+    @Test func limitIsTwentyFiveWords() {
+        let words = { (n: Int) in Array(repeating: "word", count: n).joined(separator: " ") }
+        #expect(RefinementRules.applyCorrections("\(words(25)) scratch that go") == "go")
+        let long = "\(words(26)) scratch that go"
+        #expect(RefinementRules.applyCorrections(long) == long)
+    }
+
+    @Test func longPreviousSentenceIsKept() {
+        let long = Array(repeating: "word", count: 30).joined(separator: " ") + ". Scratch that."
+        #expect(RefinementRules.applyCorrections(long) == long)
+    }
+
+    @Test func shortCorrectionStillAppliesAfterASkippedOne() {
+        let long = Array(repeating: "word", count: 30).joined(separator: " ")
+        #expect(RefinementRules.applyCorrections("\(long) scratch that. Call Bob scratch that call Ann.")
+            == "\(long) scratch that. call Ann.")
+    }
+}
+
+@Suite struct RefinementStutterTests {
+    @Test(arguments: [
+        ("show the the app", "show the app"),
+        ("The the plan", "The plan"),
+        ("I, I think", "I think"),
+        ("we we we can", "we can"),
+        ("to to to go", "to go"),
+        ("and, and then", "and then"),
+        ("a a new build", "a new build"),
+        ("if If it works", "if it works"),
+    ])
+    func collapses(input: String, expected: String) {
+        #expect(RefinementRules.collapseStutters(input) == expected)
+    }
+
+    @Test(arguments: [
+        "I think that that is wrong", "she had had enough", "very very good", "no no don't",
+        "log in in the morning", "carry on on Monday", "what it is is a bug", "it was so so",
+        "I did it. It works", "Do it! It works", "is it? It is", "the theory", "a an",
+        "it it's fine", "to to-do list", "when you click it, it breaks", "when you click it it breaks",
+        "choose plan A, a simple one", "what are they for, for example", "that's who they are to, to be fair",
+    ])
+    func keeps(input: String) {
+        #expect(RefinementRules.collapseStutters(input) == input)
+    }
+
+    @Test func collapsesAStutterSplitByAFiller() {
+        #expect(RefinementRules.clean("open the um the file") == "Open the file.")
+    }
+}
+
 @Suite struct RefinementCapitalizationTests {
     @Test func sentenceStartsCapitalized() {
         #expect(RefinementRules.clean("hello there. how are you") == "Hello there. How are you.")

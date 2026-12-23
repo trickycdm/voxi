@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import os
 @testable import Voxi
 
 /// In-memory ASREngine double for SpeechModel tests.
@@ -202,6 +203,72 @@ private actor HubMockEngine: ASREngine {
             Issue.record("expected .failed for missing API key, got \(model.testState)")
             return
         }
+    }
+
+    @Test func usingADownloadedModelAlsoSelectsItsBackend() throws {
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let model = RefinementModel(defaults: defaults, unloadLocalModel: {})
+        model.useLocalModel("qwen3.5-0.8b")
+        let saved = RefinerConfig.load(from: defaults)
+        #expect(saved.backend == .localLLM)
+        #expect(saved.localModelID == "qwen3.5-0.8b")
+    }
+
+    @Test func leavingQwenUnloadsIt() async throws {
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let unloads = OSAllocatedUnfairLock(initialState: 0)
+        let model = RefinementModel(defaults: defaults, unloadLocalModel: {
+            unloads.withLock { $0 += 1 }
+        })
+        model.useLocalModel("qwen3.5-2b")
+        model.useLocalModel("qwen3.5-0.8b") // still Qwen
+        #expect(model.unloading == nil)
+        model.config.backend = .rules
+        await model.unloading?.value
+        #expect(unloads.withLock { $0 } == 1)
+    }
+
+    @Test func appleTestConnectionGivesTheReason() async throws {
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let model = RefinementModel(defaults: defaults, appleAvailability: .notEnabled)
+        model.config.backend = .apple
+        await model.testConnection()
+        #expect(model.testState == .failed(AppleModelAvailability.notEnabled.explanation))
+    }
+
+    @Test func statusSaysWhatIsReallyInUse() {
+        var config = RefinerConfig()
+        func status(_ apple: AppleModelAvailability = .available, downloaded: Bool = true) -> RefinementStatus {
+            RefinementStatus.inUse(config, apple: apple, localModelDownloaded: downloaded)
+        }
+        #expect(status().text == "In use now: built-in cleanup.")
+
+        config.backend = .apple
+        #expect(!status().isFallback)
+        #expect(status(.macOSTooOld).isFallback)
+        #expect(status(.macOSTooOld).text.contains("macOS 26"))
+
+        config.backend = .localLLM
+        #expect(status().text.contains("Qwen 3.5 2B for dictations of 6 to 60 words"))
+        #expect(status(downloaded: false).isFallback)
+
+        config.backend = .anthropic
+        #expect(status().isFallback)
+        config.anthropicAPIKey = "sk-ant-x"
+        #expect(!status().isFallback)
+
+        config.backend = .openAICompat
+        #expect(status().isFallback)
+    }
+
+    @Test func rulesAreListedFirst() {
+        #expect(RefinerBackendID.allCases == [.rules, .apple, .localLLM, .openAICompat, .anthropic])
     }
 
     // MARK: Speech engine/model management

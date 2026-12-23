@@ -130,6 +130,67 @@ private struct FixedRefiner: Refiner {
     }
 }
 
+/// Fails the test if the model is consulted.
+private struct UnexpectedRefiner: Refiner {
+    let id = "unexpected"
+    let displayName = "Unexpected"
+    func refine(_ transcript: String, context: RefinementContext) async throws -> String {
+        Issue.record("model consulted for: \(transcript)")
+        return transcript
+    }
+    func testConnection() async throws {}
+}
+
+@Suite struct RefinementModelUsePolicyTests {
+    private static func words(_ n: Int) -> String {
+        (1...n).map { "word\($0)" }.joined(separator: " ")
+    }
+
+    @Test func sixToSixtyWords() {
+        let policy = ModelUsePolicy.dictation
+        #expect(!policy.allows(""))
+        #expect(!policy.allows(Self.words(5)))
+        #expect(policy.allows(Self.words(6)))
+        #expect(policy.allows(Self.words(60)))
+        #expect(!policy.allows(Self.words(61)))
+    }
+
+    @Test func chainSkipsTheModelOutsideTheRange() async {
+        var chain = RefinerChain(llm: UnexpectedRefiner(), rules: RuleBasedRefiner())
+        chain.policy = .dictation
+        for count in [3, 80] {
+            let outcome = await chain.refine(Self.words(count), context: RefinementContext())
+            #expect(outcome.refinerID == "rules")
+            #expect(outcome.fallback == nil)
+        }
+    }
+
+    @Test func configChainsCarryThePolicy() {
+        #expect(RefinerChain(config: RefinerConfig()).policy == .dictation)
+    }
+}
+
+@Suite struct RefinementDeadlineTests {
+    private struct TooSlow: Error {}
+
+    @Test func returnsTheResultInTime() async throws {
+        #expect(try await Deadline.run(.seconds(5), timeoutError: TooSlow()) { 1 } == 1)
+    }
+
+    /// The work here ignores cancellation, as llama.cpp does.
+    @Test func doesNotWaitForWorkThatIgnoresCancellation() async {
+        let started = ContinuousClock.now
+        await #expect(throws: TooSlow.self) {
+            try await Deadline.run(.milliseconds(50), timeoutError: TooSlow()) {
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 2) { continuation.resume() }
+                }
+            }
+        }
+        #expect(started.duration(to: .now) < .seconds(1.5))
+    }
+}
+
 @Suite struct RefinementAppleBackendTests {
     @Test func promptFencesTheTranscriptAndCarriesTheDictionary() {
         #expect(AppleRefinerPrompts.prompt("delete it") == "<transcript>delete it</transcript>")

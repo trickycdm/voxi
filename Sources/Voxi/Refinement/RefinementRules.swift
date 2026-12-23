@@ -28,6 +28,7 @@ enum RefinementRules {
         guard !text.isEmpty else { return "" }
         text = applyCorrections(text)
         text = removeFillers(text)
+        text = collapseStutters(text) // after fillers: "the um the"
         text = enforceDictionary(text, terms: dictionary)
         text = cleanupPunctuation(text)
         text = capitalize(text)
@@ -43,17 +44,25 @@ enum RefinementRules {
     /// sentence there is no telling how much they replace.
     private static let markerPattern = #"(?:\bactually\b[,;]?\s+)?\bscratch that\b"#
 
+    /// The longest passage a correction may delete. Unpunctuated dictation is
+    /// one long "sentence", and losing it is far worse than leaving a phrase in.
+    static let maxCorrectionWords = 25
+
     /// Semantics: a correction marker cancels the content of its own sentence
     /// that precedes it; the text after the marker (optionally introduced by
     /// "say") is the replacement. When the marker is a sentence of its own
     /// ("Actually, scratch that."), the *previous* sentence is what gets
     /// cancelled. Processing left-to-right makes "multiple corrections keep
-    /// the last one" fall out naturally.
+    /// the last one" fall out naturally. A correction that would delete more
+    /// than `maxCorrectionWords` deletes nothing and keeps the marker.
     static func applyCorrections(_ text: String) -> String {
         var s = text
         var safety = 0
+        var searchOffset = 0 // markers before this were left in place
         while safety < 64,
-              let marker = s.range(of: markerPattern, options: [.regularExpression, .caseInsensitive]) {
+              let marker = s.range(
+                of: markerPattern, options: [.regularExpression, .caseInsensitive],
+                range: s.index(s.startIndex, offsetBy: searchOffset)..<s.endIndex) {
             safety += 1
             let sentenceStart = startOfSentence(containing: marker.lowerBound, in: s)
             let preMarker = s[sentenceStart..<marker.lowerBound]
@@ -70,6 +79,7 @@ enum RefinementRules {
                 cursor = say.upperBound
             }
 
+            let removal: Range<String.Index>
             if cursor == s.endIndex || isSentenceTerminator(s[cursor]) {
                 // No continuation inside the marker's sentence: drop the whole
                 // marker sentence, plus the previous sentence when the marker
@@ -82,12 +92,26 @@ enum RefinementRules {
                     let previous = previousContentIndex(before: sentenceStart, in: s)
                     removalStart = startOfSentence(containing: previous, in: s)
                 }
-                s.removeSubrange(removalStart..<removalEnd)
+                removal = removalStart..<removalEnd
             } else {
-                s.removeSubrange(sentenceStart..<cursor)
+                removal = sentenceStart..<cursor
+            }
+
+            let cancelled = wordCount(s[removal.lowerBound..<marker.lowerBound])
+                + wordCount(s[marker.upperBound..<max(marker.upperBound, removal.upperBound)])
+            if cancelled > maxCorrectionWords {
+                searchOffset = s.distance(from: s.startIndex, to: marker.upperBound)
+            } else {
+                searchOffset = s.distance(from: s.startIndex, to: removal.lowerBound)
+                s.removeSubrange(removal)
             }
         }
         return s
+    }
+
+    private static func wordCount(_ text: Substring) -> Int {
+        text.split(whereSeparator: \.isWhitespace)
+            .count { $0.contains { $0.isLetter || $0.isNumber } }
     }
 
     // MARK: - Filler words
@@ -104,6 +128,26 @@ enum RefinementRules {
         let weak = #"([,;:!?.]|^)\s*you know(?=\s*(?:[,;:!?.]|$))"#
         s = s.replacingOccurrences(of: weak, with: "$1", options: [.regularExpression, .caseInsensitive])
         return s
+    }
+
+    // MARK: - Stutters
+
+    /// Words that are only doubled by accident, even across a comma. Left out
+    /// because they double legitimately: "that that", "had had", "very very",
+    /// "no no", "log in in", "is is", "so so" and "click it, it breaks".
+    private static let stutterPattern =
+        #"(?<![\w'’-])(the|an|i|and|or|but|we|my|our|if)(?:,?\s+\1(?![\w'’-]))+"#
+    /// Accidental only without a comma: "plan A, a simple one" and "what is it
+    /// for, for example" need both words.
+    private static let unpausedStutterPattern =
+        #"(?<![\w'’-])(a|to|of|with|for|from|they|he|she)(?:\s+\1(?![\w'’-]))+"#
+
+    /// "the the plan" → "the plan", keeping the first one's casing. Sentence
+    /// punctuation between the two keeps both.
+    static func collapseStutters(_ text: String) -> String {
+        [stutterPattern, unpausedStutterPattern].reduce(text) {
+            $0.replacingOccurrences(of: $1, with: "$1", options: [.regularExpression, .caseInsensitive])
+        }
     }
 
     // MARK: - Personal dictionary

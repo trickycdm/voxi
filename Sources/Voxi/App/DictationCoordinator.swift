@@ -83,16 +83,11 @@ final class DictationCoordinator {
             guard let self else { return }
             let terms = await self.loadDictionaryTerms()
             self.dictionaryTerms = terms
-            // Warm the on-device refiner's KV cache while the user speaks.
-            // Same terms snapshot as process() uses, so the prefilled prefix
-            // matches the generate-time prompt for this session.
-            let config = RefinerConfig.load()
-            if config.backend == .localLLM {
-                await LocalLLMEngine.shared.prefill(
-                    systemPrefix: LocalLLMPrompts.stablePrefix(vocabulary: terms.map(\.canonical)),
-                    modelID: config.localModelID
-                )
-            }
+            // Warm the chosen model while the user speaks (the rules need
+            // nothing). Same terms snapshot as process() uses, so a prefilled
+            // prompt still matches.
+            await RefinerChain(config: .load()).prewarm(
+                context: RefinementContext(vocabulary: terms.map(\.canonical)))
         }
     }
 

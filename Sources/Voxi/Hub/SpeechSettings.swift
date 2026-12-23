@@ -136,6 +136,8 @@ struct ModelRowView: View {
     let onDownload: () -> Void
     let onDelete: () -> Void
     let onSelect: () -> Void
+    /// Extra words after the size, e.g. why a downloaded model is idle.
+    var note: String? = nil
 
     var body: some View {
         HStack(spacing: 10) {
@@ -151,7 +153,8 @@ struct ModelRowView: View {
                             .foregroundStyle(.tint)
                     }
                 }
-                Text(ModelSizeFormat.label(forMB: info.sizeMB))
+                Text([ModelSizeFormat.label(forMB: info.sizeMB), note]
+                    .compactMap { $0 }.joined(separator: " · "))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

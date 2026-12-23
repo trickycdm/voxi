@@ -7,7 +7,7 @@
 - **Module-per-concern under `Sources/Voxi/`,** connected by small protocols. A file lives in the module that owns its concern; cross-module types live in a `*Contract.swift` file in the owning module (`AudioCaptureContract.swift`, `HotkeyContract.swift`, `InsertionContract.swift`).
 - **The extension-point rule: adding a speech engine or refiner backend = one new file + one registry line, nothing else.** `ASREngine` → `ASREngineRegistry.makeDefaultEngines()`; `Refiner` → `RefinerChain`. If an addition needs edits beyond that, the abstraction is being broken — stop and fix the seam instead.
 - **Composition root is `AppState`** — it constructs and wires everything long-lived. Components receive collaborators explicitly (init parameters or closure hooks like `onStateChange`/`onFinished`); no singletons, no service locators. Shell hooks are optional closures so components stay headlessly testable.
-- **Fallback chains never break the primary flow.** The refiner tries the configured LLM and falls back to rules on *any* error (`RefinerChain`); insertion degrades tier 1 → 2 → 3. New integrations follow the same shape: the user's dictation must land even when the fancy path fails.
+- **Fallback chains never break the primary flow.** The refiner tries the configured LLM and falls back to rules on *any* error, or when `CleanupGuard` rejects the output (`RefinerChain`); insertion degrades tier 1 → 2 → 3. New integrations follow the same shape: the user's dictation must land even when the fancy path fails.
 
 ## Errors
 

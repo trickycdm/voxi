@@ -170,7 +170,7 @@ enum AXFocus {
               let menuBarRef, CFGetTypeID(menuBarRef) == AXUIElementGetTypeID() else {
             return false
         }
-        let menuBar = unsafeBitCast(menuBarRef, to: AXUIElement.self)
+        let menuBar = unsafeDowncast(menuBarRef, to: AXUIElement.self)
 
         for menuBarItem in childElements(of: menuBar) {
             for submenu in childElements(of: menuBarItem) {

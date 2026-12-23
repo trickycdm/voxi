@@ -18,7 +18,7 @@ Descriptive runbook for shipping a signed, notarised DMG to the marketing site. 
    - Quarantine-simulate: `xattr -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;" dist/Voxi-X.Y.Z.dmg`, open, drag to /Applications, launch. Expect the Gatekeeper "verified" flow, no malware warning.
    - Expect TCC re-prompts on the dev machine (Release presents a different identity than the Debug build — see `steering/MACOS_PLATFORM.md`).
    - End-to-end dictation into another app; a Parakeet transcription (model load under hardened runtime); CLI harness `--dictate` from the installed binary; login-item toggle.
-   - Idle CPU stays under 0.5% for 60 s after a dictation.
+   - Resource budget: dictate once, wait about five minutes, then run `./Scripts/resource-check.sh`. It must pass (idle CPU ≤0.5%, footprint ≤300 MB).
 4. **Tag + publish** — the appcast commit must land on `main` (it is the update feed) and should be pushed with or before the tag:
    ```sh
    git add appcast.xml && git commit -m "appcast: vX.Y.Z" && git push

@@ -113,7 +113,8 @@ struct WaveformBars: View {
     var barCount: Int = 14
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isActive)) { timeline in
+        // 30 fps: mic levels arrive at ~30 Hz, so more frames only cost CPU.
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isActive)) { timeline in
             Canvas { context, size in
                 let t = timeline.date.timeIntervalSinceReferenceDate
                 let lvl = CGFloat(max(0, min(1, level())))
@@ -135,6 +136,5 @@ struct WaveformBars: View {
                 }
             }
         }
-        .drawingGroup()
     }
 }

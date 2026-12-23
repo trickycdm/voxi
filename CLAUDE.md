@@ -20,7 +20,7 @@ Sources/Voxi/
   DesignSystem/   — "Racing Green & Cream" tokens: Theme.swift (colors/radii/spacing)
   Persistence/    — GRDB: history (+FTS5), dictionary; append-only migrations
   Hub/            — settings/history/dictionary window (HubWindowController)
-  Onboarding/     — first-run walkthrough: permissions + feature opt-ins (pure OnboardingModel)
+  Onboarding/     — first-run walkthrough: permissions, mic test, speech model (pure OnboardingModel)
 Tests/VoxiTests/  — Swift Testing, in-process against the app binary
 plans/            — plan.md + worklog.md per piece of work; steering/ = rules; docs/ = reference
 ```

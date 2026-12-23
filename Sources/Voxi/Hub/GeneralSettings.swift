@@ -114,7 +114,7 @@ struct GeneralSettingsSection: View {
         }
         .onAppear {
             launch.refresh()
-            insertion.apply = { [weak inserter] settings in
+            insertion.apply = { [inserter] settings in
                 inserter?.settings = settings
             }
         }

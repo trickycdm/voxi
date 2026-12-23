@@ -50,11 +50,12 @@ struct PillView: View {
     private var content: some View {
         switch controller.state {
         case .idle:
+            // Deliberately static: the panel is ordered out in this state, and
+            // orderOut does not stop a repeating SwiftUI animation. An animated
+            // icon here kept rendering off-screen at ~9% CPU all day.
             Image(systemName: "waveform")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Color.voxiInk3)
-                .symbolEffect(.variableColor.iterative.dimInactiveLayers,
-                              options: .repeating.speed(0.4))
 
         case .recording(let mode, _):
             HStack(spacing: 12) {

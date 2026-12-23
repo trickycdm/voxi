@@ -71,38 +71,29 @@ enum PasteboardInserter {
         return true
     }
 
-    // MARK: - Pending restore
+    // MARK: - One insert at a time
 
-    /// The restore still owed to the previous insert, if any.
-    private static var pendingRestore: Task<Void, Never>?
-    /// Identifies the newest restore so a finishing one only clears itself.
-    private static var restoreGeneration = 0
+    /// True from an insert's snapshot until its restore is done. Inserts must
+    /// not overlap: the second would paste over the first and save our own
+    /// transcript as the user's clipboard.
+    private static var isBusy = false
+    /// Inserts waiting their turn, oldest first.
+    private static var waiting: [CheckedContinuation<Void, Never>] = []
 
-    /// Returns once no restore is outstanding.
-    static func awaitPendingRestore() async {
-        while let pending = pendingRestore { await pending.value }
+    private static func acquire() async {
+        guard isBusy else { return isBusy = true }
+        await withCheckedContinuation { waiting.append($0) }
     }
 
-    /// Unstructured on purpose: the restore must still happen when the caller's
-    /// task finishes or is cancelled. With `restore` false the task only holds
-    /// the window, so a following insert can't overwrite the transcript before
-    /// a slow app has read it.
-    private static func scheduleRestore(
-        _ snapshot: PasteboardSnapshot,
-        to pasteboard: NSPasteboard,
-        expectedChangeCount: Int,
-        restore: Bool,
-        after delay: Duration
-    ) {
-        restoreGeneration += 1
-        let generation = restoreGeneration
-        pendingRestore = Task {
-            try? await Task.sleep(for: delay)
-            if restore {
-                restoreIfUnchanged(snapshot, to: pasteboard, expectedChangeCount: expectedChangeCount)
-            }
-            if generation == restoreGeneration { pendingRestore = nil }
-        }
+    /// Hands the turn straight to the next in line, so nothing can slip in.
+    private static func release() {
+        if waiting.isEmpty { isBusy = false } else { waiting.removeFirst().resume() }
+    }
+
+    /// Returns once no insert or restore is outstanding.
+    static func awaitPendingRestore() async {
+        await acquire()
+        release()
     }
 
     // MARK: - Full tier-2/3 flow
@@ -117,20 +108,29 @@ enum PasteboardInserter {
         pasteboard: NSPasteboard = .general,
         paste: @MainActor () async throws -> Void
     ) async throws {
-        // Snapshotting over an unrestored transcript would save it as the
-        // user's clipboard and lose the real one.
-        await awaitPendingRestore()
+        await acquire()
         // Snapshotting is a programmatic pasteboard READ (macOS 15.4+ alerts);
         // skip it entirely when restore is off.
         let snap = settings.restoreClipboard ? snapshot(of: pasteboard) : []
         let ourChangeCount = writeTranscript(text, to: pasteboard, concealed: settings.markConcealed)
-
-        try await Task.sleep(for: .milliseconds(100))
-        try await paste()
-        scheduleRestore(
-            snap, to: pasteboard, expectedChangeCount: ourChangeCount,
-            restore: settings.restoreClipboard,
-            after: .milliseconds(max(300, settings.restoreDelayMilliseconds)))
+        do {
+            try await Task.sleep(for: .milliseconds(100))
+            try await paste()
+        } catch {
+            release()
+            throw error
+        }
+        // Unstructured on purpose: the restore must still happen when the
+        // caller's task finishes or is cancelled. With restore off it only
+        // holds the turn, so a following insert can't overwrite the transcript
+        // before a slow app has read it.
+        Task {
+            try? await Task.sleep(for: .milliseconds(max(300, settings.restoreDelayMilliseconds)))
+            if settings.restoreClipboard {
+                restoreIfUnchanged(snap, to: pasteboard, expectedChangeCount: ourChangeCount)
+            }
+            release()
+        }
     }
 
     /// Synthesizes Cmd+V. `.privateState` isolates the synthetic events from

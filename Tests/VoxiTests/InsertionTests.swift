@@ -220,6 +220,39 @@ import Testing
         #expect(pb.string(forType: .string) == "original")
     }
 
+    /// Two dictations can finish together, e.g. both waiting for the speech
+    /// model to load. Each must paste its own text.
+    @Test func overlappingInsertsEachPasteTheirOwnText() async throws {
+        let pb = makePasteboard(holding: "original")
+        defer { pb.releaseGlobally() }
+        var pasted: [String?] = []
+
+        let inserts = ["first", "second"].map { text in
+            Task { @MainActor in
+                try await PasteboardInserter.insert(
+                    text, settings: InsertionSettings(), pasteboard: pb
+                ) { pasted.append(pb.string(forType: .string)) }
+            }
+        }
+        for insert in inserts { try await insert.value }
+        #expect(pasted == ["first", "second"])
+
+        await PasteboardInserter.awaitPendingRestore()
+        #expect(pb.string(forType: .string) == "original")
+    }
+
+    @Test func failedPasteLetsTheNextInsertThrough() async throws {
+        let pb = makePasteboard(holding: "original")
+        defer { pb.releaseGlobally() }
+
+        try? await PasteboardInserter.insert(
+            "lost", settings: InsertionSettings(), pasteboard: pb
+        ) { throw PasteFailure() }
+        try await insert("next", on: pb)
+        #expect(pb.string(forType: .string) == "next")
+        await PasteboardInserter.awaitPendingRestore()
+    }
+
     @Test func failedPasteSchedulesNoRestore() async {
         let pb = makePasteboard(holding: "original")
         defer { pb.releaseGlobally() }

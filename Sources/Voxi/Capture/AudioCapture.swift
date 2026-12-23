@@ -100,8 +100,9 @@ final class AudioCapture {
 
     /// Stop capturing and return everything recorded so far. Safe to call
     /// even if the device disappeared mid-capture. Returns an empty capture
-    /// if nothing was recorded.
-    func stop() async -> CapturedAudio {
+    /// if nothing was recorded. Synchronous so that a new capture can start the
+    /// moment this returns.
+    func stop() -> CapturedAudio {
         let session = session
         teardown()
         let audio = session?.finish() ?? CapturedAudio(samples: [])

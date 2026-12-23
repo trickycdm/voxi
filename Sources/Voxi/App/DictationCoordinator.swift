@@ -15,6 +15,11 @@ final class DictationCoordinator {
     private let historyStore: HistoryStore
     private let dictionaryStore: DictionaryStore
 
+    /// Counts recordings; the newest one owns the pill. An earlier dictation
+    /// still being processed must not hide or replace what the pill shows for
+    /// a recording started since.
+    private(set) var session = 0
+
     /// How long `capture.start` took for the current session, for the trace.
     private var micStartDuration: Duration?
 
@@ -75,6 +80,7 @@ final class DictationCoordinator {
         }
         micStartDuration = micStarted.duration(to: .now)
         isCapturing = true
+        session += 1
         hotkeys.sessionActive = true
         // Physical confirmation the mic is hot; no-op without a Force Touch trackpad.
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
@@ -111,15 +117,22 @@ final class DictationCoordinator {
         // insertion time.
         let targetApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
 
-        Task { [weak self] in
-            guard let self else { return }
-            let audio = await self.capture.stop()
-            hotkeys.sessionActive = false
-            await self.process(audio: audio, targetApp: targetApp, trace: trace)
+        // Stopped here and not in the task: the next press can arrive before
+        // the task runs, and would find the microphone still in use.
+        let audio = capture.stop()
+        hotkeys.sessionActive = false
+        Task { [weak self, session] in
+            await self?.process(audio: audio, targetApp: targetApp, trace: trace, session: session)
         }
     }
 
-    private func process(audio: CapturedAudio, targetApp: String?, trace: PipelineTrace) async {
+    /// Updates the pill for one dictation, unless a newer one has taken it over.
+    private func show(_ state: PillState, for session: Int) {
+        if session == self.session { onStateChange?(state) }
+    }
+
+    /// Internal so tests can run it without a microphone.
+    func process(audio: CapturedAudio, targetApp: String?, trace: PipelineTrace, session: Int) async {
         let loudestRMS = audio.loudestWindowRMS
         let verdict = SignalGuard.verdict(peak: audio.peakLevel, rms: loudestRMS, duration: audio.duration)
         guard verdict == .speech else {
@@ -128,9 +141,9 @@ final class DictationCoordinator {
                 (duration \(audio.duration, privacy: .public), peak \(audio.peakLevel, privacy: .public), \
                 rms \(audio.rmsLevel, privacy: .public), loudest-window rms \(loudestRMS, privacy: .public))
                 """)
-            onStateChange?(.notice(verdict == .noSignal
+            show(.notice(verdict == .noSignal
                 ? "Microphone is sending no sound — check your input device"
-                : "No speech detected — check your microphone"))
+                : "No speech detected — check your microphone"), for: session)
             return
         }
         var trace = trace
@@ -149,7 +162,7 @@ final class DictationCoordinator {
             trace.record(.transcribe, from: transcribeStarted)
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else {
-                onStateChange?(.notice("Nothing transcribed"))
+                show(.notice("Nothing transcribed"), for: session)
                 return
             }
 
@@ -160,10 +173,10 @@ final class DictationCoordinator {
                 trimmed, context: RefinementContext(vocabulary: vocabulary))
             trace.record(.refine, from: refineStarted)
             guard !outcome.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                onStateChange?(.notice("Nothing transcribed"))
+                show(.notice("Nothing transcribed"), for: session)
                 return
             }
-            try await delivery(trace: trace).deliver(HistoryEntry(
+            try await delivery(trace: trace, session: session).deliver(HistoryEntry(
                 rawTranscript: trimmed,
                 finalText: outcome.text,
                 engineID: engine.id,
@@ -174,16 +187,16 @@ final class DictationCoordinator {
             ))
         } catch let failure as DictationDelivery.Failure {
             voxiLog.error("Insertion failed: \(failure.underlying.localizedDescription, privacy: .private)")
-            onStateChange?(.notice(failure.localizedDescription))
+            show(.notice(failure.localizedDescription), for: session)
         } catch {
             voxiLog.error("Voice session failed: \(error.localizedDescription)")
-            onStateChange?(.notice(error.localizedDescription))
+            show(.notice(error.localizedDescription), for: session)
         }
     }
 
     // MARK: - Helpers
 
-    private func delivery(trace: PipelineTrace) -> DictationDelivery {
+    private func delivery(trace: PipelineTrace, session: Int) -> DictationDelivery {
         DictationDelivery(
             targetIsSecureField: { [inserter] in inserter.targetIsSecureField },
             save: { [historyStore] entry in
@@ -198,7 +211,7 @@ final class DictationCoordinator {
                 finished.record(.total, from: finished.released, to: insertEnded)
                 // The pill goes idle as soon as the text lands, ahead of any
                 // follow-up history write.
-                self.onStateChange?(.idle)
+                self.show(.idle, for: session)
                 voxiLog.notice("\(finished.line, privacy: .public)")
                 return inserted
             }

@@ -41,6 +41,16 @@ import Testing
         #expect(events.withLock { $0 } == [.actionBegan(.pushToTalk), .actionEnded(.pushToTalk)])
     }
 
+    /// Voxi's own ⌘V reaches its own tap. Built but never posted here.
+    @Test func recognisesKeyEventsVoxiCreated() throws {
+        let source = try #require(CGEventSource(stateID: .privateState))
+        let event = try #require(CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true))
+        #expect(ModifierChordTap.isPostedByVoxi(event))
+
+        event.setIntegerValueField(.eventSourceUnixProcessID, value: 0) // as from a real keyboard
+        #expect(!ModifierChordTap.isPostedByVoxi(event))
+    }
+
     @Test func concurrentStateChangesDuringProcessingAreSafe() {
         let tap = ModifierChordTap()
         tap.onEvent = { @Sendable [weak tap] _ in

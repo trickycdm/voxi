@@ -34,6 +34,7 @@ Detects the global modifier chords (hold-fn PTT, fn+Space toggle, Esc cancel), p
 
 - Physical fn = `flagsChanged && keyCode == 63` **only** — `.maskSecondaryFn` also fires on arrow/F-keys.
 - The Globe system action (`AppleFnUsageType`) fires independently and cannot be swallowed; onboarding tells the user to set "Press 🌐 key to: Do Nothing".
+- **Voxi's own ⌘V comes back through this tap.** The callback passes events with our process ID straight on; otherwise a paste landing while the next dictation is held looks like Fn being released and ends it. The opt-in AppleScript paste is posted by System Events, so it is not covered.
 - Only Sendable scalars (`keyCode`, `flags`, `isRepeat`) leave the C callback — the `CGEvent` itself never crosses isolation.
 - Accessibility only — the tap deliberately avoids Input Monitoring; `CGEvent.tapCreate` returns nil when untrusted (that's the permission signal, not an error).
 - The KeyboardShortcuts package was evaluated and dropped (can't record modifier-only chords) — don't re-add it; the custom `ChordCapture` recorder in Hub covers bindings.

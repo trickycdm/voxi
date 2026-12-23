@@ -66,6 +66,10 @@ final class TextInserter {
     }
 
     func insert(_ text: String) async throws -> InsertionOutcome {
+        // Wait before looking at the target: the password check and the text
+        // around the cursor must describe the moment of this insert, not the
+        // moment before a previous one landed.
+        await PasteboardInserter.awaitPendingRestore()
         guard let target = AXFocus.frontmostTarget() else {
             throw InsertionError.noFocusedElement
         }

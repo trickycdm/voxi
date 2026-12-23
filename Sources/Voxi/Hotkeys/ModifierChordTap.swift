@@ -142,6 +142,13 @@ final class ModifierChordTap: Sendable {
         done.wait()
     }
 
+    /// True for key events Voxi posted itself (the ⌘V of a paste). They carry
+    /// ⌘ and no Fn, so the chord machine would read one as Fn being released
+    /// and cut off a dictation started before the previous text landed.
+    static func isPostedByVoxi(_ event: CGEvent) -> Bool {
+        event.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid())
+    }
+
     /// Runs one keyboard event through the chord machine and delivers whatever
     /// it produced. Returns true when the event must be swallowed.
     func process(kind: ChordEventKind, keyCode: UInt16, flags: UInt64, isRepeat: Bool) -> Bool {
@@ -222,7 +229,7 @@ private func modifierChordTapCallback(
         tap.reenable()
         return Unmanaged.passUnretained(event)
     }
-    guard let kind = ChordEventKind(type) else {
+    guard let kind = ChordEventKind(type), !ModifierChordTap.isPostedByVoxi(event) else {
         return Unmanaged.passUnretained(event)
     }
     // Extract scalars here; the CGEvent itself goes no further.

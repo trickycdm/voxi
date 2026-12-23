@@ -55,8 +55,18 @@ final class OnboardingModel {
 
     // MARK: Live inputs (kept current by the view layer's poll loop)
 
-    var micPermission: MicPermissionState = .undetermined
-    var accessibilityGranted = false
+    var micPermission: MicPermissionState = .undetermined {
+        didSet {
+            if oldValue == .undetermined, micPermission != .undetermined, currentStep == .microphone {
+                onNeedsFront?()
+            }
+        }
+    }
+    var accessibilityGranted = false {
+        didSet {
+            if !oldValue, accessibilityGranted, currentStep == .accessibility { onNeedsFront?() }
+        }
+    }
     var fnTriggersSystemAction: Bool
     var micTestPassed = false
     /// True once the recommended speech model is on disk (pre-existing or
@@ -71,6 +81,10 @@ final class OnboardingModel {
     private(set) var isFinished = false
 
     private let defaults: UserDefaults
+    /// Fired when the permission this step waits for is answered. The system
+    /// prompt or System Settings took focus, and with no Dock icon a buried
+    /// window looks like a crash, so integration brings it back to the front.
+    var onNeedsFront: (() -> Void)?
     /// Fired once on completion; integration uses it to close the window.
     var onFinished: (() -> Void)?
 

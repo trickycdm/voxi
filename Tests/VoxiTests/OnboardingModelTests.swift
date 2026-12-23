@@ -37,6 +37,37 @@ import Testing
         #expect(model.steps == [.welcome, .microphone, .accessibility, .globeKey, .micTest, .speechModel, .refiner, .corrections, .hotkeys])
     }
 
+    // MARK: Returning to the front
+
+    @Test func answeringAPermissionBringsTheWindowBackOncePerAnswer() {
+        let model = OnboardingModel(fnTriggersSystemAction: false, defaults: scratchDefaults())
+        var fronted = 0
+        model.onNeedsFront = { fronted += 1 }
+
+        model.advance() // welcome → microphone
+        model.micPermission = .undetermined
+        #expect(fronted == 0)
+        model.micPermission = .granted
+        model.micPermission = .granted // the 1 Hz poll keeps writing the same value
+        #expect(fronted == 1)
+
+        model.advance() // → accessibility
+        model.accessibilityGranted = false
+        #expect(fronted == 1)
+        model.accessibilityGranted = true
+        model.accessibilityGranted = true
+        #expect(fronted == 2)
+    }
+
+    @Test func permissionsAlreadyGrantedElsewhereDoNotStealFocus() {
+        let model = OnboardingModel(fnTriggersSystemAction: false, defaults: scratchDefaults())
+        var fronted = 0
+        model.onNeedsFront = { fronted += 1 }
+        model.micPermission = .granted
+        model.accessibilityGranted = true
+        #expect(fronted == 0)
+    }
+
     // MARK: Passability matrix
 
     @Test func stepsWithoutGatesAreAlwaysPassable() {

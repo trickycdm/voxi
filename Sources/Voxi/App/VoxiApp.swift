@@ -68,6 +68,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.titlebarAppearsTransparent = true
         window.backgroundColor = .voxiPaper
         window.center()
+        model.onNeedsFront = { [weak self] in
+            self?.showOnboarding() // the window exists by now, so this only fronts it
+        }
         model.onFinished = { [weak self] in
             self?.onboardingWindow?.close()
             self?.onboardingWindow = nil
@@ -86,7 +89,10 @@ struct MenuBarContent: View {
     var body: some View {
         if appState.hotkeys.permissionStatus != .active {
             Button("Grant Accessibility Permission…") {
+                // macOS silently drops the prompt when it already has a denied
+                // or stale entry for Voxi, so always open the pane as well.
                 appState.hotkeys.requestAccessibility()
+                NSWorkspace.shared.open(HotkeyController.accessibilitySettingsURL)
             }
             Divider()
         }

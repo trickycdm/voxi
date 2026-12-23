@@ -16,6 +16,8 @@ final class ASREngineRegistry {
     private let enginesByID: [String: any ASREngine]
     private let defaults: UserDefaults
     private(set) var loadedEngineID: String?
+    /// The model the last successful `loadSelected` loaded.
+    private(set) var loadedModelID: String?
 
     /// The production engine set. New engines: append here, nothing else.
     static func makeDefaultEngines() -> [any ASREngine] {
@@ -62,17 +64,32 @@ final class ASREngineRegistry {
         defaults.set(modelID, forKey: Self.modelDefaultsKey(engineID: engineID))
     }
 
-    /// The model that would be loaded for an engine right now: the stored
-    /// choice, else the engine's recommended model, else its first model.
+    /// The model that would be loaded for an engine right now.
     func resolvedModelID(for engine: any ASREngine) async throws -> String {
-        if let stored = selectedModelID(for: engine.id) {
-            return stored
-        }
         let models = try await engine.availableModels()
-        guard let pick = models.first(where: \.isRecommended) ?? models.first else {
+        guard let pick = resolvedModelID(for: engine.id, among: models) else {
             throw ASREngineError.modelNotDownloaded("<no models for \(engine.id)>")
         }
-        return pick.id
+        return pick
+    }
+
+    /// The one place that picks a model, for loading and for what Settings
+    /// shows as active. A downloaded model always wins over one that isn't, so
+    /// adding or recommending a model never breaks dictation: the stored choice
+    /// if downloaded, else the recommended model if downloaded, else any
+    /// downloaded model. With nothing downloaded it is the stored choice, else
+    /// the recommended (or first) model, so `load` reports which one to
+    /// download. Nil only when there is neither a choice nor a model.
+    func resolvedModelID(for engineID: String, among models: [ASRModelInfo]) -> String? {
+        let stored = selectedModelID(for: engineID)
+        let downloaded = models.filter(\.isDownloaded)
+        if let stored, downloaded.contains(where: { $0.id == stored }) {
+            return stored
+        }
+        if let pick = downloaded.first(where: \.isRecommended) ?? downloaded.first {
+            return pick.id
+        }
+        return stored ?? (models.first(where: \.isRecommended) ?? models.first)?.id
     }
 
     /// Load the selected engine + model, unloading any previously loaded
@@ -88,9 +105,11 @@ final class ASREngineRegistry {
            let previous = enginesByID[previousID] {
             await previous.unload()
             loadedEngineID = nil
+            loadedModelID = nil
         }
         try await engine.load(modelID: modelID)
         loadedEngineID = engineID
+        loadedModelID = modelID
         return engine
     }
 
@@ -99,5 +118,6 @@ final class ASREngineRegistry {
             await engine.unload()
         }
         loadedEngineID = nil
+        loadedModelID = nil
     }
 }

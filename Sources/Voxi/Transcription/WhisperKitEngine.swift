@@ -99,10 +99,10 @@ actor WhisperKitEngine: ASREngine {
 
     func transcribe(samples: [Float], hints: TranscriptionHints) async throws -> String {
         guard let pipe else { throw ASREngineError.notLoaded }
-        // hints.vocabulary is deliberately not fed via promptTokens: prompt
-        // conditioning biases Whisper toward continuing the prompt's style and
-        // can leak prompt words into output. Dictionary spelling is enforced
-        // downstream by the refiner instead.
+        // The personal dictionary is deliberately not fed via promptTokens:
+        // prompt conditioning biases Whisper toward continuing the prompt's
+        // style and can leak prompt words into output. Dictionary spelling is
+        // enforced downstream by the refiner instead.
         let options = DecodingOptions(
             task: .transcribe,
             language: hints.language,

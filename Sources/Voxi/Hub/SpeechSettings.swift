@@ -19,6 +19,7 @@ final class SpeechModel {
     }
 
     private(set) var models: [ASRModelInfo] = []
+    /// The model dictation will use, chosen explicitly or not.
     private(set) var selectedModelID: String?
     /// modelID → 0...1 while a download is in flight.
     private(set) var downloadProgress: [String: Double] = [:]
@@ -35,9 +36,9 @@ final class SpeechModel {
 
     func loadModels() async {
         guard let engine else { return }
-        selectedModelID = registry.selectedModelID(for: engine.id)
         do {
             models = try await engine.availableModels()
+            selectedModelID = registry.resolvedModelID(for: engine.id, among: models)
         } catch {
             errorMessage = "Could not list models: \(error.localizedDescription)"
         }
@@ -121,7 +122,7 @@ struct SpeechSettingsSection: View {
         } header: {
             Text("Speech Recognition").voxiPlaque()
         } footer: {
-            Text("Engine and model changes take effect on the next dictation. When no model is chosen, the recommended one is used.")
+            Text("Engine and model changes take effect on the next dictation. Until a downloaded model is chosen, the recommended one is used if it is downloaded, otherwise another downloaded one.")
         }
         .task(id: model.selectedEngineID) { await model.loadModels() }
     }

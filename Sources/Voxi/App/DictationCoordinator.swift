@@ -147,7 +147,8 @@ final class DictationCoordinator {
 
         do {
             let engine = try await registry.loadSelected()
-            let hints = TranscriptionHints(vocabulary: vocabulary)
+            let modelID = registry.loadedModelID ?? ""
+            let hints = TranscriptionHints()
             let transcribeStarted = ContinuousClock.now
             let raw = try await engine.transcribe(samples: audio.samples, hints: hints)
             trace.record(.transcribe, from: transcribeStarted)
@@ -158,7 +159,6 @@ final class DictationCoordinator {
             }
 
             let chain = RefinerChain(config: .load(), dictionary: { terms })
-            let modelID = registry.selectedModelID(for: engine.id) ?? ""
 
             let refineStarted = ContinuousClock.now
             let outcome = await chain.refine(

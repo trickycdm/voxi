@@ -15,8 +15,7 @@ packages:
     from: 1.0.0
   FluidAudio:
     url: https://github.com/FluidInference/FluidAudio
-    maxVersion: 0.16.0
-    minVersion: 0.15.4
+    exactVersion: 0.18.8
   GRDB:
     url: https://github.com/groue/GRDB.swift
     from: 7.11.1

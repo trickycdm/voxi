@@ -36,16 +36,6 @@ struct DictionaryStore: Sendable {
         }
     }
 
-    /// Just the terms, for feeding TranscriptionHints / RefinementContext.
-    func allTerms() async throws -> [String] {
-        try await database.dbQueue.read { db in
-            try String.fetchAll(
-                db,
-                sql: "SELECT term FROM dictionaryEntry ORDER BY term COLLATE NOCASE"
-            )
-        }
-    }
-
     func delete(id: UUID) async throws {
         _ = try await database.dbQueue.write { db in
             try DictionaryEntry.deleteOne(db, key: id.uuidString.lowercased())

@@ -16,8 +16,6 @@ struct ASRModelInfo: Identifiable, Hashable, Sendable {
 struct TranscriptionHints: Sendable {
     /// BCP-47-ish language code, nil = auto.
     var language: String? = "en"
-    /// Personal-dictionary terms to bias recognition/spelling toward.
-    var vocabulary: [String] = []
 }
 
 enum ASREngineError: Error, LocalizedError {

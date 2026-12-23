@@ -140,6 +140,62 @@ private func model(_ id: String, downloaded: Bool = false, recommended: Bool = f
         #expect(try await registry.resolvedModelID(for: bare) == "first")
     }
 
+    /// Registry over one engine whose catalog is `models`, with `stored` as
+    /// the persisted model choice.
+    private func resolve(stored: String?, _ models: [ASRModelInfo]) async throws -> String {
+        let engine = MockEngine(id: "parakeet", models: models)
+        let registry = ASREngineRegistry(engines: [engine], defaults: defaults)
+        if let stored {
+            registry.setSelectedModel(stored, for: "parakeet")
+        }
+        return try await registry.resolvedModelID(for: engine)
+    }
+
+    @Test func downloadedStoredChoiceWins() async throws {
+        #expect(try await resolve(stored: "b", [
+            model("a", downloaded: true, recommended: true), model("b", downloaded: true),
+        ]) == "b")
+    }
+
+    @Test func storedChoiceThatIsNotDownloadedYieldsToDownloadedRecommended() async throws {
+        #expect(try await resolve(stored: "c", [
+            model("a", downloaded: true), model("b", downloaded: true, recommended: true), model("c"),
+        ]) == "b")
+    }
+
+    @Test func recommendedButNotDownloadedNeverDisplacesADownloadedModel() async throws {
+        let models = [model("old", downloaded: true), model("new", recommended: true)]
+        #expect(try await resolve(stored: nil, models) == "old")
+        #expect(try await resolve(stored: "new", models) == "old")
+        #expect(try await resolve(stored: "removed-in-an-update", models) == "old")
+    }
+
+    @Test func nothingDownloadedKeepsStoredChoiceElseRecommended() async throws {
+        let models = [model("a"), model("b", recommended: true)]
+        #expect(try await resolve(stored: "a", models) == "a")
+        defaults.removeObject(forKey: ASREngineRegistry.modelDefaultsKey(engineID: "parakeet"))
+        #expect(try await resolve(stored: nil, models) == "b")
+    }
+
+    @Test func engineWithNoModelsThrows() async {
+        await #expect(throws: ASREngineError.self) {
+            try await resolve(stored: nil, [])
+        }
+    }
+
+    @Test func loadedModelIsTheOneThatRanNotTheStoredChoice() async throws {
+        let (registry, _, _) = makeRegistry(
+            parakeetModels: [model("a", downloaded: true, recommended: true), model("b")])
+        #expect(registry.loadedModelID == nil)
+        try await registry.loadSelected()
+        #expect(registry.loadedModelID == "a")
+        registry.setSelectedModel("b", for: "parakeet")
+        try await registry.loadSelected()
+        #expect(registry.loadedModelID == "a")
+        await registry.unloadAll()
+        #expect(registry.loadedModelID == nil)
+    }
+
     @Test func loadSelectedLoadsResolvedModel() async throws {
         let (registry, parakeet, _) = makeRegistry()
         let engine = try await registry.loadSelected()

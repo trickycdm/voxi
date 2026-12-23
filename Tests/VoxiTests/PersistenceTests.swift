@@ -311,12 +311,12 @@ private func insertLearnedPair(_ db: Database) throws {
         #expect(all[0].createdAt == original.createdAt)
     }
 
-    @Test func allTermsReturnsSortedTerms() async throws {
+    @Test func allReturnsEntriesSortedByTerm() async throws {
         let store = DictionaryStore(database: try AppDatabase(inMemory: true))
         try await store.upsert(DictionaryEntry(term: "zsh"))
         try await store.upsert(DictionaryEntry(term: "Anthropic"))
         try await store.upsert(DictionaryEntry(term: "grdb"))
-        let terms = try await store.allTerms()
+        let terms = try await store.all().map(\.term)
         #expect(terms == ["Anthropic", "grdb", "zsh"])
     }
 

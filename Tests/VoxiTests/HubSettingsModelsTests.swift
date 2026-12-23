@@ -257,6 +257,25 @@ private actor HubMockEngine: ASREngine {
         #expect(Set(model.models.map(\.id)) == ["w-large", "w-tiny"])
     }
 
+    @Test func speechModelMarksTheModelInUseWhenNoneIsChosen() async throws {
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let (model, registry) = makeSpeech(defaults: defaults)
+        model.selectedEngineID = "whisperkit"
+        await model.loadModels()
+        #expect(model.selectedModelID == "w-large")
+        #expect(registry.selectedModelID(for: "whisperkit") == nil)
+
+        // A stored choice that isn't downloaded is not what runs.
+        registry.setSelectedModel("w-tiny", for: "whisperkit")
+        await model.loadModels()
+        #expect(model.selectedModelID == "w-large")
+
+        await model.download("w-tiny")
+        #expect(model.selectedModelID == "w-tiny")
+    }
+
     @Test func speechDownloadFailureSurfacesError() async throws {
         let (defaults, suite) = try makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }

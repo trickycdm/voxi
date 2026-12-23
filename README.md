@@ -86,3 +86,5 @@ One module per concern, joined by small protocols. A new speech engine or refine
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+The Parakeet speech models are downloaded, not bundled, and are CC-BY-4.0: NVIDIA Parakeet TDT 0.6B v3 and moondream Parakeet Ultra, in Core ML conversions by FluidInference.

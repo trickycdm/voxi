@@ -29,12 +29,12 @@ import Testing
 
     @Test func globeStepHiddenWhenFnKeyIsFree() {
         let model = OnboardingModel(fnTriggersSystemAction: false, defaults: scratchDefaults())
-        #expect(model.steps == [.welcome, .microphone, .accessibility, .micTest, .speechModel, .refiner, .hotkeys])
+        #expect(model.steps == [.welcome, .microphone, .accessibility, .micTest, .speechModel, .hotkeys])
     }
 
     @Test func globeStepShownWhenFnKeyTriggersSystemAction() {
         let model = OnboardingModel(fnTriggersSystemAction: true, defaults: scratchDefaults())
-        #expect(model.steps == [.welcome, .microphone, .accessibility, .globeKey, .micTest, .speechModel, .refiner, .hotkeys])
+        #expect(model.steps == [.welcome, .microphone, .accessibility, .globeKey, .micTest, .speechModel, .hotkeys])
     }
 
     // MARK: Returning to the front
@@ -100,10 +100,8 @@ import Testing
 
     @Test func stepsWithoutGatesAreAlwaysPassable() {
         let model = OnboardingModel(fnTriggersSystemAction: true, defaults: scratchDefaults())
-        // Freshly initialized: nothing granted, nothing tested. The refiner
-        // step is passable at idle because Next is its "not now" path.
+        // Freshly initialized: nothing granted, nothing tested.
         #expect(model.isPassable(.welcome))
-        #expect(model.isPassable(.refiner))
         #expect(model.isPassable(.hotkeys))
         #expect(!model.isPassable(.microphone))
         #expect(!model.isPassable(.accessibility))
@@ -153,26 +151,6 @@ import Testing
         #expect(!model.isPassable(.speechModel))
         model.modelReady = true // pre-existing download or step completed
         #expect(model.isPassable(.speechModel))
-    }
-
-    @Test func refinerGateBlocksOnlyWhileDownloading() {
-        let model = OnboardingModel(fnTriggersSystemAction: false, defaults: scratchDefaults())
-        #expect(model.isPassable(.refiner))
-        model.refinerSetup = .downloading
-        #expect(!model.isPassable(.refiner))
-        model.refinerSetup = .ready
-        #expect(model.isPassable(.refiner))
-        model.refinerSetup = .idle // download failed: never stuck
-        #expect(model.isPassable(.refiner))
-    }
-
-    @Test func refinerStepIsSkippableWithoutEnabling() {
-        let model = allGranted()
-        while model.currentStep != .refiner { model.advance() }
-        #expect(model.refinerSetup == .idle)
-        #expect(model.canAdvance)
-        model.advance()
-        #expect(model.currentStep == .hotkeys)
     }
 
     // MARK: Navigation rules
@@ -240,10 +218,6 @@ import Testing
         model.micTestPassed = true
         model.advance() // -> speechModel
         model.modelReady = true
-        model.advance() // -> refiner
-        model.refinerSetup = .downloading
-        #expect(!model.canAdvance) // locked while the download runs
-        model.refinerSetup = .ready
         model.advance() // -> hotkeys
         #expect(model.isLastStep)
 

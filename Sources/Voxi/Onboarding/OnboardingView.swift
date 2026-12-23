@@ -41,8 +41,6 @@ struct OnboardingView: View {
             MicTestStep(model: model, capture: capture)
         case .speechModel:
             SpeechModelStep(model: model, registry: registry)
-        case .refiner:
-            RefinerStep(model: model)
         case .hotkeys:
             HotkeySummaryStep(hotkeys: hotkeys)
         }
@@ -462,7 +460,7 @@ private struct SpeechModelStep: View {
     }
 }
 
-/// Progress bar + percent shared by the two model-download steps.
+/// Progress bar + percent for the speech model download.
 private struct DownloadProgressView: View {
     let progress: Double
     let accessibilityLabel: String
@@ -481,98 +479,7 @@ private struct DownloadProgressView: View {
     }
 }
 
-// MARK: - Step 7: On-device refiner (optional)
-
-/// Opt-in setup for the on-device LLM refiner. Skippable — the footer's Next
-/// is the "not now" path, and the gate closes only while a download is in
-/// flight. Enabling saves the config immediately (the choice survives closing
-/// the window) and prewarms the engine so the first dictation is fast.
-private struct RefinerStep: View {
-    let model: OnboardingModel
-    @State private var localLLM = LocalLLMModel()
-
-    /// The catalog's recommended model (first row as fallback — a catalog
-    /// never has zero recommendations).
-    private var target: ASRModelInfo? {
-        localLLM.rows.first(where: \.isRecommended) ?? localLLM.rows.first
-    }
-
-    var body: some View {
-        StepLayout(symbol: "wand.and.stars", title: "Polish With On-Device AI") {
-            Text("Optional: a small AI model tidies your dictation — grammar, fillers, phrasing. It runs entirely on this Mac. Nothing leaves it, and there's no account or key.")
-                .foregroundStyle(.secondary)
-
-            switch model.refinerSetup {
-            case .ready:
-                Label("On-device refinement enabled", systemImage: "checkmark.circle.fill")
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(Color.voxiSuccess)
-            case .downloading:
-                if let info = target {
-                    DownloadProgressView(
-                        progress: localLLM.downloadProgress[info.id] ?? 0,
-                        accessibilityLabel: "Downloading refiner model")
-                }
-            case .idle:
-                if let info = target {
-                    Text("\(info.displayName) · \(ModelSizeFormat.label(forMB: info.sizeMB))")
-                        .font(.callout.weight(.medium))
-
-                    if let error = localLLM.errorMessage {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .font(.callout)
-                            .foregroundStyle(Color.voxiWarning)
-                    }
-                    Button(enableButtonTitle(for: info)) {
-                        Task { await enable(info) }
-                    }
-                    .buttonStyle(.borderedProminent)
-
-                    Text("You can skip this — rule-based cleanup works either way, and it's one click in Settings later.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .task { prepare() }
-    }
-
-    private func enableButtonTitle(for info: ASRModelInfo) -> String {
-        if localLLM.errorMessage != nil { return "Try Again" }
-        if info.isDownloaded { return "Enable" }
-        return "Enable · Download \(ModelSizeFormat.label(forMB: info.sizeMB))"
-    }
-
-    private func prepare() {
-        localLLM.refresh()
-        let config = RefinerConfig.load()
-        if config.backend == .localLLM,
-           localLLM.rows.contains(where: { $0.id == config.localModelID && $0.isDownloaded }) {
-            model.refinerSetup = .ready // re-run of onboarding, already set up
-        }
-    }
-
-    private func enable(_ info: ASRModelInfo) async {
-        model.refinerSetup = .downloading
-        if !info.isDownloaded {
-            await localLLM.download(info.id) // refreshes rows when it returns
-        }
-        guard let refreshed = target, refreshed.isDownloaded else {
-            model.refinerSetup = .idle // failed; errorMessage row explains
-            return
-        }
-        var config = RefinerConfig.load()
-        config.backend = .localLLM
-        config.localModelID = refreshed.id
-        config.save()
-        // The launch prewarm already ran and skipped (backend wasn't local);
-        // warm now so the first dictation doesn't pay the model load.
-        Task { try? await LocalLLMEngine.shared.ensureLoaded(modelID: refreshed.id) }
-        model.refinerSetup = .ready
-    }
-}
-
-// MARK: - Step 8: Hotkey summary
+// MARK: - Step 7: Hotkey summary
 
 private struct HotkeySummaryStep: View {
     let hotkeys: HotkeyController

@@ -26,6 +26,14 @@ private func makeHistoryEntry(
     )
 }
 
+/// A row in the v3 `learnedCorrection` table, which no longer has a record type.
+private func insertLearnedPair(_ db: Database) throws {
+    try db.execute(
+        sql: "INSERT INTO learnedCorrection (uuid, wrong, \"right\", learnedAt) VALUES (?, ?, ?, ?)",
+        arguments: ["33333333-3333-3333-3333-333333333333", "Jordn", "Jordan", fixedDate()]
+    )
+}
+
 @Suite struct MigrationTests {
     @Test func freshDatabaseHasExpectedTables() async throws {
         let db = try AppDatabase(inMemory: true)
@@ -34,56 +42,72 @@ private func makeHistoryEntry(
                 history: db.tableExists("history"),
                 fts: db.tableExists("history_ft"),
                 dictionary: db.tableExists("dictionaryEntry"),
-                cards: db.tableExists("actionCard")
+                cards: db.tableExists("actionCard"),
+                learned: db.tableExists("learnedCorrection")
             )
         }
         #expect(tables.history)
         #expect(tables.fts)
         #expect(tables.dictionary)
         #expect(!tables.cards)
+        #expect(!tables.learned)
     }
 
-    @Test func v3CreatesLearnedCorrectionPreservingV2Rows() async throws {
-        // Build a database exactly as a v2 install left it, with a
-        // learned-style dictionary entry.
+    @Test func v5DropsLearnedCorrectionsPreservingEverythingElse() async throws {
+        // Build a database exactly as a v4 install left it, with a word that
+        // was learned: a log row plus the dictionary entry and variant.
         let queue = try DatabaseQueue()
         let migrator = AppDatabase.migrator
-        try migrator.migrate(queue, upTo: "v2")
+        try migrator.migrate(queue, upTo: "v4")
+        let entry = makeHistoryEntry()
+        let learnedWord = DictionaryEntry(term: "Jordan", variants: ["Jordn"], createdAt: fixedDate())
+        let manualWord = DictionaryEntry(term: "Voxi", createdAt: fixedDate())
         try await queue.write { db in
-            try db.execute(
-                sql: "INSERT INTO dictionaryEntry (uuid, term, variants, createdAt) VALUES (?, ?, ?, ?)",
-                arguments: ["22222222-2222-2222-2222-222222222222", "Jordan", #"["Jordn"]"#, fixedDate()]
-            )
+            try entry.insert(db)
+            try learnedWord.insert(db)
+            try manualWord.insert(db)
+            try insertLearnedPair(db)
         }
 
         try migrator.migrate(queue)
 
         let state = try await queue.read { db in
             try (
-                tableExists: db.tableExists("learnedCorrection"),
-                entry: DictionaryEntry.fetchOne(db, key: "22222222-2222-2222-2222-222222222222"),
-                learnedCount: LearnedCorrection.fetchCount(db)
+                learned: db.tableExists("learnedCorrection"),
+                history: HistoryEntry.fetchAll(db),
+                words: DictionaryEntry.order(DictionaryEntry.Columns.term).fetchAll(db),
+                searchHits: Int.fetchOne(
+                    db, sql: "SELECT COUNT(*) FROM history_ft WHERE history_ft MATCH 'quick'")
             )
         }
-        #expect(state.tableExists)
-        #expect(state.entry?.term == "Jordan")
-        #expect(state.entry?.variants == ["Jordn"])
-        // Pre-existing learned pairs have no log rows — history starts empty.
-        #expect(state.learnedCount == 0)
+        #expect(!state.learned)
+        #expect(state.history == [entry])
+        #expect(state.words == [learnedWord, manualWord])
+        #expect(state.searchHits == 1)
+
+        // The sync triggers survive, so new history is still searchable.
+        let later = makeHistoryEntry(raw: "zebra crossing", final: "Zebra crossing.")
+        try await queue.write { db in try later.insert(db) }
+        let laterHits = try await queue.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM history_ft WHERE history_ft MATCH 'zebra'")
+        }
+        #expect(laterHits == 1)
+
+        // An upgraded database and a fresh one end up with the same schema.
+        let fresh = try AppDatabase(inMemory: true)
+        #expect(try await schema(of: queue) == schema(of: fresh.dbQueue))
     }
 
-    @Test func v4DropsCardsPreservingEverythingElse() async throws {
-        // Build a database exactly as a v3 install left it, with rows in every table.
+    @Test func v3WithCardsUpgradesStraightToLatest() async throws {
         let queue = try DatabaseQueue()
         let migrator = AppDatabase.migrator
         try migrator.migrate(queue, upTo: "v3")
         let entry = makeHistoryEntry()
         let word = DictionaryEntry(term: "Jordan", variants: ["Jordn"], createdAt: fixedDate())
-        let learned = LearnedCorrection(wrong: "Jordn", right: "Jordan", learnedAt: fixedDate())
         try await queue.write { db in
             try entry.insert(db)
             try word.insert(db)
-            try learned.insert(db)
+            try insertLearnedPair(db)
             try db.execute(
                 sql: """
                 INSERT INTO actionCard
@@ -101,28 +125,19 @@ private func makeHistoryEntry(
         let state = try await queue.read { db in
             try (
                 cards: db.tableExists("actionCard"),
+                learned: db.tableExists("learnedCorrection"),
                 history: HistoryEntry.fetchAll(db),
                 words: DictionaryEntry.fetchAll(db),
-                learned: LearnedCorrection.fetchAll(db),
                 searchHits: Int.fetchOne(
                     db, sql: "SELECT COUNT(*) FROM history_ft WHERE history_ft MATCH 'quick'")
             )
         }
         #expect(!state.cards)
+        #expect(!state.learned)
         #expect(state.history == [entry])
         #expect(state.words == [word])
-        #expect(state.learned == [learned])
         #expect(state.searchHits == 1)
 
-        // The sync triggers survive, so new history is still searchable.
-        let later = makeHistoryEntry(raw: "zebra crossing", final: "Zebra crossing.")
-        try await queue.write { db in try later.insert(db) }
-        let laterHits = try await queue.read { db in
-            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM history_ft WHERE history_ft MATCH 'zebra'")
-        }
-        #expect(laterHits == 1)
-
-        // An upgraded database and a fresh one end up with the same schema.
         let fresh = try AppDatabase(inMemory: true)
         #expect(try await schema(of: queue) == schema(of: fresh.dbQueue))
     }
@@ -311,64 +326,5 @@ private func makeHistoryEntry(
         try await store.upsert(entry)
         try await store.delete(id: entry.id)
         #expect(try await store.all().isEmpty)
-    }
-}
-
-@Suite struct LearnedCorrectionStoreTests {
-    @Test func upsertInsertsAndRoundTrips() async throws {
-        let store = LearnedCorrectionStore(database: try AppDatabase(inMemory: true))
-        let correction = LearnedCorrection(wrong: "Jordn", right: "Jordan", learnedAt: fixedDate())
-        try await store.upsert(correction)
-        #expect(try await store.all() == [correction])
-    }
-
-    @Test func upsertIsCaseInsensitiveOnPairAndBumpsLearnedAt() async throws {
-        let store = LearnedCorrectionStore(database: try AppDatabase(inMemory: true))
-        let original = LearnedCorrection(wrong: "Jordn", right: "Jordan", learnedAt: fixedDate())
-        try await store.upsert(original)
-
-        let relearned = LearnedCorrection(wrong: "jordn", right: "JORDAN", learnedAt: fixedDate(100))
-        let stored = try await store.upsert(relearned)
-
-        let all = try await store.all()
-        #expect(all.count == 1)
-        // Existing row refreshed in place: identity preserved, learnedAt bumped.
-        #expect(stored.id == original.id)
-        #expect(all[0].id == original.id)
-        #expect(all[0].learnedAt == fixedDate(100))
-    }
-
-    @Test func allOrdersNewestFirst() async throws {
-        let store = LearnedCorrectionStore(database: try AppDatabase(inMemory: true))
-        try await store.upsert(LearnedCorrection(wrong: "a", right: "A", learnedAt: fixedDate()))
-        try await store.upsert(LearnedCorrection(wrong: "b", right: "B", learnedAt: fixedDate(200)))
-        try await store.upsert(LearnedCorrection(wrong: "c", right: "C", learnedAt: fixedDate(100)))
-        let rights = try await store.all().map(\.right)
-        #expect(rights == ["B", "C", "A"])
-    }
-
-    @Test func distinctPairsForSameRightBothStored() async throws {
-        let store = LearnedCorrectionStore(database: try AppDatabase(inMemory: true))
-        try await store.upsert(LearnedCorrection(wrong: "Jordn", right: "Jordan", learnedAt: fixedDate()))
-        try await store.upsert(LearnedCorrection(wrong: "Jordon", right: "Jordan", learnedAt: fixedDate(1)))
-        #expect(try await store.all().count == 2)
-    }
-
-    @Test func deleteRemovesPair() async throws {
-        let store = LearnedCorrectionStore(database: try AppDatabase(inMemory: true))
-        let correction = LearnedCorrection(wrong: "Jordn", right: "Jordan")
-        try await store.upsert(correction)
-        try await store.delete(id: correction.id)
-        #expect(try await store.all().isEmpty)
-    }
-
-    @Test func deleteAllRightRemovesEveryPairForTermCaseInsensitively() async throws {
-        let store = LearnedCorrectionStore(database: try AppDatabase(inMemory: true))
-        try await store.upsert(LearnedCorrection(wrong: "Jordn", right: "Jordan"))
-        try await store.upsert(LearnedCorrection(wrong: "Jordon", right: "JORDAN"))
-        try await store.upsert(LearnedCorrection(wrong: "Voxy", right: "Voxi"))
-        try await store.deleteAll(right: "jordan")
-        let remaining = try await store.all()
-        #expect(remaining.map(\.right) == ["Voxi"])
     }
 }

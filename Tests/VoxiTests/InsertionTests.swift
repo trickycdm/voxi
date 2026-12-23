@@ -299,6 +299,32 @@ import Testing
         settings.save(to: defaults)
         #expect(InsertionSettings.load(from: defaults) == settings)
     }
+
+    /// Older versions stored a `learnCorrections` key that no longer exists.
+    @Test func settingsSavedWithARemovedKeyKeepEveryOtherValue() {
+        let suite = "com.colin.voxi.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let old = Data("""
+        {"method":"pasteboardAlways","restoreClipboard":false,"markConcealed":true,
+         "restoreDelayMilliseconds":500,"learnCorrections":false}
+        """.utf8)
+        defaults.set(old, forKey: InsertionSettings.defaultsKey)
+
+        var expected = InsertionSettings()
+        expected.method = .pasteboardAlways
+        expected.restoreClipboard = false
+        expected.markConcealed = true
+        expected.restoreDelayMilliseconds = 500
+        #expect(InsertionSettings.load(from: defaults) == expected)
+    }
+
+    @Test func settingsMissingKeysFallBackToDefaults() throws {
+        let partial = Data(#"{"method":"appleScript"}"#.utf8)
+        var expected = InsertionSettings()
+        expected.method = .appleScript
+        #expect(try JSONDecoder().decode(InsertionSettings.self, from: partial) == expected)
+    }
 }
 
 @Suite struct ElectronDetectionTests {

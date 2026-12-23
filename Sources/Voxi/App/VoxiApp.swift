@@ -59,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // instance let the mic test steal — then nil — the pill's level sink.
         let view = OnboardingView(
             model: model, hotkeys: appState.hotkeys, capture: AudioCapture(),
-            registry: appState.registry, inserter: appState.inserter)
+            registry: appState.registry)
         let window = NSWindow(contentViewController: NSHostingController(rootView: view))
         window.title = "Welcome to Voxi"
         window.styleMask = [.titled, .closable]

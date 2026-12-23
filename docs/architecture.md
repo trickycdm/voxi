@@ -23,7 +23,7 @@ One voice session runs end-to-end through `DictationCoordinator`: a hotkey chord
 | Insertion | 3-tier text insertion, secure-field refusal, smart formatting | `TextInserter`; probe-before-insert |
 | DesignSystem | Color/radius/spacing tokens (asset catalog) | Theme.swift Color/NSColor accessors; plaque text style |
 | Pill | Floating status panel (one `NSPanel` for app lifetime) | Pure `PillTimingPolicy` decides visibility; pure `PillLayoutPolicy` decides screen position (Dock-aware) |
-| Persistence | GRDB (`history` + FTS5, `dictionaryEntry`, `learnedCorrection`) | Append-only migrations; Sendable records |
+| Persistence | GRDB (`history` + FTS5, `dictionaryEntry`) | Append-only migrations; Sendable records |
 | Hub | History/dictionary/settings window (`HubWindowController`, one NSWindow per app lifetime) | — |
 | Onboarding | First-run permission walkthrough + speech-model download (plain `NSWindow`, pre-scene) | Pure `OnboardingModel` step/gate logic; reuses Hub's `SpeechModel` observable |
 
@@ -79,6 +79,7 @@ Extension points: a new speech engine or refiner backend is one file + one regis
 | 2026-12-23 | `PasteboardInserter.insert` returns once the paste is posted; the clipboard is restored afterwards | The pill said "Working…" for the 300 ms restore wait after the text had landed. The next insert awaits a pending restore |
 | 2026-12-23 | Silence is judged on the loudest 300 ms, not the whole clip | Pauses dragged the average down and quiet speech was discarded. The two loudest 20 ms slices of each window are ignored so a click is not taken for speech |
 | 2026-12-23 | Whatever the pill shows while hidden must be static | `orderOut` does not stop SwiftUI animations; the hidden idle icon used about 9% CPU for as long as the app ran |
+| 2026-12-23 | Correction learning removed (the post-insert field observer, its toggle, onboarding step and "Learned Corrections" list) | It re-read the whole focused field about once a second for up to 15 s after every dictation, and had learned one word in 752 dictations. Migration v5 drops the `learnedCorrection` table; words already learned remain ordinary dictionary entries. A manual "Fix a Word…" action is planned as the replacement |
 
 ## Open Items
 

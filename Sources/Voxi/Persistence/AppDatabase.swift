@@ -8,8 +8,8 @@ enum PersistenceError: Error, Equatable {
 }
 
 /// Owns the single SQLite connection and its schema. All persisted state
-/// (history, dictionary, learned corrections) lives in this one database; settings
-/// stay in UserDefaults.
+/// (history, dictionary) lives in this one database; settings stay in
+/// UserDefaults.
 final class AppDatabase: Sendable {
     let dbQueue: DatabaseQueue
 
@@ -109,6 +109,12 @@ final class AppDatabase: Sendable {
         // The action-card queue was removed; drop its stored cards.
         migrator.registerMigration("v4") { db in
             try db.drop(table: "actionCard")
+        }
+
+        // Correction learning was removed; drop its log. Words it learned are
+        // ordinary dictionary entries and stay.
+        migrator.registerMigration("v5") { db in
+            try db.drop(table: "learnedCorrection")
         }
 
         return migrator

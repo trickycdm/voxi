@@ -10,10 +10,6 @@ struct OnboardingView: View {
     let hotkeys: HotkeyController
     let capture: AudioCapture
     let registry: ASREngineRegistry
-    /// Live inserter for the corrections step: its toggle must reach the
-    /// running TextInserter, not just defaults, or the choice only takes
-    /// effect after relaunch. Optional so previews/tests can omit it.
-    let inserter: TextInserter?
     @Environment(\.dismiss) private var dismiss
 
     /// Deep link to System Settings → Privacy & Security → Microphone.
@@ -47,8 +43,6 @@ struct OnboardingView: View {
             SpeechModelStep(model: model, registry: registry)
         case .refiner:
             RefinerStep(model: model)
-        case .corrections:
-            CorrectionLearningStep(inserter: inserter)
         case .hotkeys:
             HotkeySummaryStep(hotkeys: hotkeys)
         }
@@ -558,41 +552,7 @@ private struct RefinerStep: View {
     }
 }
 
-// MARK: - Step 8: Correction learning consent
-
-/// Long-form consent screen for the default-on correction-learning toggle.
-/// Always passable; the toggle persists itself and is mirrored in
-/// Settings → General.
-private struct CorrectionLearningStep: View {
-    /// Applied live so a flip here takes effect this session, not next launch.
-    let inserter: TextInserter?
-    @State private var insertion = InsertionSettingsModel()
-
-    var body: some View {
-        StepLayout(symbol: "text.badge.checkmark", title: "Learn From Your Edits") {
-            Text("For 15 seconds after inserting text, Voxi watches the field it typed into. Fix a word or two, and the correction joins your personal dictionary — so next time it comes out right.")
-                .foregroundStyle(.secondary)
-            Text("Everything stays on this Mac. Learned words are visible and deletable in the Dictionary.")
-                .font(.callout.weight(.medium))
-
-            Toggle("Learn corrections from my edits", isOn: $insertion.settings.learnCorrections)
-                .toggleStyle(.switch)
-                .fixedSize()
-                .padding(.top, 4)
-
-            Text("Change anytime in Settings → General.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .onAppear {
-            insertion.apply = { [weak inserter] settings in
-                inserter?.settings = settings
-            }
-        }
-    }
-}
-
-// MARK: - Step 9: Hotkey summary
+// MARK: - Step 8: Hotkey summary
 
 private struct HotkeySummaryStep: View {
     let hotkeys: HotkeyController

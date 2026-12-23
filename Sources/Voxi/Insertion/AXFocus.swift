@@ -156,38 +156,6 @@ enum AXFocus {
         return ns.substring(with: NSRange(location: range.location, length: range.length))
     }
 
-    /// Full value read, capped at `fullValueReadLimit` UTF-16 units. Used by
-    /// the post-insert correction observer; nil for huge documents — learning
-    /// isn't worth a megabyte AX copy from a hung word processor. WebKit
-    /// content that exposes no `kAXValue` falls back to text-marker ranges.
-    static func fullText(of element: AXUIElement) -> String? {
-        if let count = numberOfCharacters(of: element), count <= fullValueReadLimit,
-           let value = copyString(element, kAXValueAttribute) {
-            return value
-        }
-        return textMarkerText(of: element)
-    }
-
-    /// WebKit/browser text via AXTextMarker ranges — content areas there often
-    /// return nothing for `kAXValue` (incantation from ghost-pepper, MIT).
-    private static func textMarkerText(of element: AXUIElement) -> String? {
-        func marker(_ attribute: String) -> AXTextMarker? {
-            var ref: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(element, attribute as CFString, &ref) == .success,
-                  let ref, CFGetTypeID(ref) == AXTextMarkerGetTypeID() else { return nil }
-            return unsafeBitCast(ref, to: AXTextMarker.self)
-        }
-        guard let start = marker("AXStartTextMarker"),
-              let end = marker("AXEndTextMarker") else { return nil }
-        let range = AXTextMarkerRangeCreate(kCFAllocatorDefault, start, end)
-        var out: CFTypeRef?
-        guard AXUIElementCopyParameterizedAttributeValue(
-            element, "AXStringForTextMarkerRange" as CFString, range, &out) == .success,
-              let text = out as? String, (text as NSString).length <= fullValueReadLimit
-        else { return nil }
-        return text
-    }
-
     /// Duck-typing probe: does the app expose an *enabled* Paste item (⌘V,
     /// no other modifiers) in its menu bar? Apps that do support pasting even
     /// when the focused element advertises no AX text attributes — and apps

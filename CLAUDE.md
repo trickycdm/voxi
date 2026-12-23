@@ -18,7 +18,7 @@ Sources/Voxi/
   Insertion/      — 3-tier text insertion (AX → pasteboard → AppleScript opt-in)
   Pill/           — floating non-activating status panel; pure PillTimingPolicy (visibility) + PillLayoutPolicy (screen position)
   DesignSystem/   — "Racing Green & Cream" tokens: Theme.swift (colors/radii/spacing)
-  Persistence/    — GRDB: history (+FTS5), dictionary, learned corrections; append-only migrations
+  Persistence/    — GRDB: history (+FTS5), dictionary; append-only migrations
   Hub/            — settings/history/dictionary window (HubWindowController)
   Onboarding/     — first-run walkthrough: permissions + feature opt-ins (pure OnboardingModel)
 Tests/VoxiTests/  — Swift Testing, in-process against the app binary

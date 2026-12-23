@@ -30,10 +30,8 @@ struct HubView: View {
                 databaseUnavailable
             }
         case .dictionary:
-            if let store = appState.dictionaryStore,
-                let learnedStore = appState.learnedCorrectionStore
-            {
-                DictionaryView(store: store, learnedStore: learnedStore)
+            if let store = appState.dictionaryStore {
+                DictionaryView(store: store)
             } else {
                 databaseUnavailable
             }

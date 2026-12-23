@@ -24,9 +24,6 @@ final class DictationCoordinator {
     /// Hooks the shell (pill / menu bar) attaches to. All optional so the
     /// pipeline works headless.
     var onStateChange: ((PillState) -> Void)?
-    /// Fires after a dictation lands in the target app — the shell attaches
-    /// the post-insert correction observer here.
-    var onInserted: ((_ insertedText: String, _ targetAppBundleID: String?) -> Void)?
 
     init(
         capture: AudioCapture,
@@ -115,8 +112,8 @@ final class DictationCoordinator {
         onStateChange?(.processing)
 
         // Note the app dictated into *before* any await. This is only used for the
-        // history row and correction learning: the text itself goes to whichever
-        // app is frontmost at insertion time.
+        // history row: the text itself goes to whichever app is frontmost at
+        // insertion time.
         let targetApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
 
         Task { [weak self] in
@@ -171,7 +168,7 @@ final class DictationCoordinator {
                 onStateChange?(.notice("Nothing transcribed"))
                 return
             }
-            try await delivery(targetApp: targetApp, trace: trace).deliver(HistoryEntry(
+            try await delivery(trace: trace).deliver(HistoryEntry(
                 rawTranscript: trimmed,
                 finalText: outcome.text,
                 engineID: engine.id,
@@ -191,7 +188,7 @@ final class DictationCoordinator {
 
     // MARK: - Helpers
 
-    private func delivery(targetApp: String?, trace: PipelineTrace) -> DictationDelivery {
+    private func delivery(trace: PipelineTrace) -> DictationDelivery {
         DictationDelivery(
             targetIsSecureField: { [inserter] in inserter.targetIsSecureField },
             save: { [historyStore] entry in
@@ -204,10 +201,9 @@ final class DictationCoordinator {
                 var finished = trace
                 finished.record(.insert, from: insertStarted, to: insertEnded)
                 finished.record(.total, from: finished.released, to: insertEnded)
-                // Shell hooks fire as soon as the text lands, ahead of any
+                // The pill goes idle as soon as the text lands, ahead of any
                 // follow-up history write.
                 self.onStateChange?(.idle)
-                self.onInserted?(inserted, targetApp)
                 voxiLog.notice("\(finished.line, privacy: .public)")
                 return inserted
             }

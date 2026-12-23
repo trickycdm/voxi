@@ -36,7 +36,6 @@ final class OnboardingModel {
         case micTest        // live level meter, prove the mic works
         case speechModel    // download the recommended ASR model
         case refiner        // optional on-device LLM polish (opt-in download)
-        case corrections    // correction learning consent (default-on toggle)
         case hotkeys        // summary of the default chords
     }
 
@@ -110,7 +109,7 @@ final class OnboardingModel {
     /// globe key still bound to a system action).
     func isPassable(_ step: Step) -> Bool {
         switch step {
-        case .welcome, .hotkeys, .corrections: true
+        case .welcome, .hotkeys: true
         case .microphone: micPermission == .granted
         case .accessibility: accessibilityGranted
         case .globeKey: !fnTriggersSystemAction

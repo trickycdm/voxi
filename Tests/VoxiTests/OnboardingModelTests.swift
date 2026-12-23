@@ -29,12 +29,12 @@ import Testing
 
     @Test func globeStepHiddenWhenFnKeyIsFree() {
         let model = OnboardingModel(fnTriggersSystemAction: false, defaults: scratchDefaults())
-        #expect(model.steps == [.welcome, .microphone, .accessibility, .micTest, .speechModel, .refiner, .corrections, .hotkeys])
+        #expect(model.steps == [.welcome, .microphone, .accessibility, .micTest, .speechModel, .refiner, .hotkeys])
     }
 
     @Test func globeStepShownWhenFnKeyTriggersSystemAction() {
         let model = OnboardingModel(fnTriggersSystemAction: true, defaults: scratchDefaults())
-        #expect(model.steps == [.welcome, .microphone, .accessibility, .globeKey, .micTest, .speechModel, .refiner, .corrections, .hotkeys])
+        #expect(model.steps == [.welcome, .microphone, .accessibility, .globeKey, .micTest, .speechModel, .refiner, .hotkeys])
     }
 
     // MARK: Returning to the front
@@ -76,7 +76,6 @@ import Testing
         // step is passable at idle because Next is its "not now" path.
         #expect(model.isPassable(.welcome))
         #expect(model.isPassable(.refiner))
-        #expect(model.isPassable(.corrections))
         #expect(model.isPassable(.hotkeys))
         #expect(!model.isPassable(.microphone))
         #expect(!model.isPassable(.accessibility))
@@ -145,7 +144,7 @@ import Testing
         #expect(model.refinerSetup == .idle)
         #expect(model.canAdvance)
         model.advance()
-        #expect(model.currentStep == .corrections)
+        #expect(model.currentStep == .hotkeys)
     }
 
     // MARK: Navigation rules
@@ -217,7 +216,6 @@ import Testing
         model.refinerSetup = .downloading
         #expect(!model.canAdvance) // locked while the download runs
         model.refinerSetup = .ready
-        model.advance() // -> corrections
         model.advance() // -> hotkeys
         #expect(model.isLastStep)
 

@@ -18,9 +18,6 @@ struct InsertionSettings: Codable, Sendable, Equatable {
     var markConcealed: Bool = false
     /// Delay before restoring the clipboard; floored at 300ms at use site.
     var restoreDelayMilliseconds: Int = 300
-    /// Learn wrong→right dictionary pairs from the user's edits right after
-    /// an insertion (PostInsertObserver).
-    var learnCorrections: Bool = true
 
     static let defaultsKey = "insertionSettings"
 
@@ -35,7 +32,6 @@ struct InsertionSettings: Codable, Sendable, Equatable {
         restoreClipboard = try container.decodeIfPresent(Bool.self, forKey: .restoreClipboard) ?? defaults.restoreClipboard
         markConcealed = try container.decodeIfPresent(Bool.self, forKey: .markConcealed) ?? defaults.markConcealed
         restoreDelayMilliseconds = try container.decodeIfPresent(Int.self, forKey: .restoreDelayMilliseconds) ?? defaults.restoreDelayMilliseconds
-        learnCorrections = try container.decodeIfPresent(Bool.self, forKey: .learnCorrections) ?? defaults.learnCorrections
     }
 
     static func load(from defaults: UserDefaults = .standard) -> InsertionSettings {

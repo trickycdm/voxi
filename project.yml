@@ -54,8 +54,8 @@ targets:
       properties:
         CFBundleName: Voxi
         CFBundleDisplayName: Voxi
-        CFBundleShortVersionString: "0.7.2"
-        CFBundleVersion: "11"
+        CFBundleShortVersionString: "0.8.0"
+        CFBundleVersion: "12"
         LSUIElement: true
         LSMinimumSystemVersion: "14.0"
         LSApplicationCategoryType: public.app-category.productivity

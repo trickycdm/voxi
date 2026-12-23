@@ -14,7 +14,7 @@ Hold a key, say what you mean, let go. Your words appear at the cursor of whatev
 ## What you get
 
 - **On-device transcription** on Apple Silicon: Parakeet (default, via FluidAudio) or WhisperKit. Models download on first use and run locally.
-- **A refiner that cannot strand you.** The built-in cleanup is instant, works fully offline and is the default. You can opt in to a model for dictations of 6 to 60 words — Apple's on-device model (macOS 26+), a Qwen model (downloaded once, runs in-process), your own Ollama / LM Studio / llama.cpp endpoint, or the Anthropic API with your own key; if the model errors, is too slow (on-device) or drops or adds words, the built-in cleanup is used instead.
+- **A refiner that cannot strand you.** The built-in cleanup is instant, works fully offline and is the default. You can opt in to a model for dictations of 6 to 60 words — Apple's on-device model (macOS 26+), a Qwen model (downloaded once, runs in-process), your own Ollama / LM Studio / llama.cpp endpoint, or the Anthropic API with your own key; if the model errors, is too slow or drops or adds words, the built-in cleanup is used instead.
 - **Three-tier insertion.** Accessibility API first, pasteboard if that fails, AppleScript as an opt-in last resort.
 - **History with full-text search**, a personal dictionary for the words ASR keeps mangling, and a floating pill with a live waveform and the name of the mic that is actually listening.
 - **Teach it a word in seconds.** Choose **Fix a Word…**, click what Voxi got wrong, type what it should be. It goes into your dictionary and the dictation is corrected too.

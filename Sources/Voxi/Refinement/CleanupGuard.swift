@@ -55,6 +55,11 @@ enum CleanupGuard {
         let added = result.words.indices.filter { !matched.output.contains($0) }
         if added.contains(where: { isNegation(result.words[$0].text) }) { return .addedContent }
 
+        // A sentence of nothing but new words is an answer or a remark.
+        let addedWords = Set(added)
+        let sentences = Dictionary(grouping: result.words.indices) { result.words[$0].segment / 1_000 }
+        if sentences.values.contains(where: addedWords.isSuperset) { return .addedContent }
+
         // No content word may be lost: swapping one word for another, or
         // softening a sentence by one, is not a cleanup. Long dictations may
         // lose the odd connective.
@@ -105,7 +110,7 @@ enum CleanupGuard {
         (["no", "wait"], 12),
         (["wait", "no"], 12),
         (["actually", "no"], 12),
-        (["i", "mean"], 12),
+        (["i", "mean"], 3), // rarely a correction, so little may go
     ]
 
     private static let connectives: Set<String> = ["and", "that", "just", "then"]
@@ -305,6 +310,15 @@ enum CleanupGuard {
             let text = word.text
             if let scale = scales[text] {
                 if scale == 100 {
+                    // "one hundred, two hundred": what follows the first
+                    // hundred starts a new number. Multiplying on instead
+                    // would overflow on a longer list.
+                    if let current = group, current >= 100 {
+                        let next = current % 100
+                        group = current - next
+                        flush()
+                        group = next
+                    }
                     group = max(group ?? 1, 1) * scale
                 } else {
                     total += max(group ?? 1, 1) * scale

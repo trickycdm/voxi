@@ -131,6 +131,21 @@ private func entry(_ text: String, raw: String? = nil) -> HistoryEntry {
         #expect(model.entries.first?.variants == ["voxie", "foxy"])
     }
 
+    /// "Fix a Word" may have taught the misspellings, so adding the word again
+    /// by hand, or renaming another entry onto it, must not lose them.
+    @Test func savingOverAnotherEntryKeepsItsMisspellings() async throws {
+        await model.save(term: "Voxi", variantsCSV: "voxy, vocsy")
+        await model.save(term: "voxi", variantsCSV: "Voxy, foxy")
+        #expect(model.entries.count == 1)
+        #expect(model.entries.first?.variants == ["Voxy", "foxy", "vocsy"])
+
+        await model.save(term: "Boxy", variantsCSV: "bok see")
+        let other = try #require(model.entries.first { $0.term == "Boxy" })
+        await model.save(term: "Voxi", variantsCSV: "bok see", replacing: other)
+        #expect(model.entries.count == 1)
+        #expect(model.entries.first?.variants == ["bok see", "Voxy", "foxy", "vocsy"])
+    }
+
     @Test func deleteRemovesEntry() async throws {
         await model.save(term: "GRDB", variantsCSV: "")
         let saved = try #require(model.entries.first)

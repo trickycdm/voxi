@@ -26,6 +26,8 @@ final class DictionaryModel {
 
     /// Validates and saves a term. When `existing` is provided and its term
     /// was renamed, the old row is removed first (the store upserts by term).
+    /// Saving a term that another entry already has keeps that entry's
+    /// misspellings, which "Fix a Word" may have taught.
     /// Returns false when the term is invalid or the write failed.
     @discardableResult
     func save(term rawTerm: String, variantsCSV: String, replacing existing: DictionaryEntry? = nil) async -> Bool {
@@ -37,7 +39,12 @@ final class DictionaryModel {
             }
             var entry = existing ?? DictionaryEntry(term: term)
             entry.term = term
+            let clash = try await store.all().first {
+                $0.id != existing?.id && $0.term.lowercased() == term.lowercased()
+            }
+            let listed = Set(variants.map { $0.lowercased() })
             entry.variants = variants
+                + (clash?.variants ?? []).filter { !listed.contains($0.lowercased()) }
             try await store.upsert(entry)
             await load()
             return true
@@ -86,7 +93,7 @@ struct DictionaryView: View {
 
     private var explainer: some View {
         Label(
-            "Terms bias transcription toward your spelling, and the refiner enforces them — including the listed variants — in the final text.",
+            "Voxi changes the misspellings you list, and wrong capitals, to your spelling in the final text.",
             systemImage: "character.book.closed"
         )
         .font(.callout)

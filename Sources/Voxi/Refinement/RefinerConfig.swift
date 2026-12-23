@@ -144,6 +144,10 @@ struct RefinerChain: Sendable {
     let rules: RuleBasedRefiner
     /// Which dictations reach `llm`; nil sends every one.
     var policy: ModelUsePolicy?
+    /// The most a dictation waits for `llm` before the rules take over. The
+    /// on-device backends stop sooner; this also covers a model still loading
+    /// and a stalled connection. Below the pill's 15 s "Timed out".
+    var timeLimit: Duration = .seconds(10)
 
     init(
         config: RefinerConfig,
@@ -172,7 +176,11 @@ struct RefinerChain: Sendable {
         var fallback: RefinementOutcome.Fallback?
         if let llm, policy?.allows(transcript) != false {
             do {
-                let output = try await llm.refine(transcript, context: context)
+                let output = try await Deadline.run(
+                    timeLimit, timeoutError: RefinerError.backendUnavailable("took too long")
+                ) {
+                    try await llm.refine(transcript, context: context)
+                }
                 let terms = rules.terms(merging: context)
                 // Both sides get the dictionary, so a respelling it asks for
                 // never reads as a lost word.

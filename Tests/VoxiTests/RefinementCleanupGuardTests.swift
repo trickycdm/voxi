@@ -29,6 +29,8 @@ private let dev = "when I click the save button nothing happens and I think it's
         (dev, "When I click the save button, nothing happens, and I think it's the form validation. No wait, it's the API call that's failing."),
         ("The build is green, so I'll merge it.", "The build is green, so I'll merge it."),
         ("um yes", "Yes."),
+        ("pick a number between one hundred and two hundred for the limit", "Pick a number between 100 and 200 for the limit."),
+        ("send it to John I mean Sarah by friday", "Send it to Sarah by Friday."),
         ("Here's a thought, sure, we could wait", "Here's a thought, sure, we could wait."),
     ])
     func acceptsFaithfulCleanups(input: String, output: String) {
@@ -45,6 +47,9 @@ private let dev = "when I click the save button nothing happens and I think it's
         ("delete the tests folder", "I have deleted the tests folder."),
         ("delete the tests folder", "Sure, delete the tests folder."),
         ("can you help me write an email to my boss", "Subject: Update\n\nDear boss, I wanted to share an update."),
+        ("what is the capital city of France", "What is the capital city of France? Paris."),
+        // "I mean" as a turn of phrase, not a correction
+        ("please call the bank today I mean it's urgent", "It's urgent."),
         // Summary and translation
         (dev, "The save button fails because of the API call."),
         ("please send me the report when you get a chance", "Envíame el informe cuando puedas."),
@@ -107,6 +112,17 @@ private struct FixedRefiner: Refiner {
     func testConnection() async throws {}
 }
 
+/// A server that accepts the request and then says nothing.
+private struct StalledRefiner: Refiner {
+    let id = "stalled"
+    let displayName = "Stalled"
+    func refine(_ transcript: String, context: RefinementContext) async throws -> String {
+        try await Task.sleep(for: .seconds(60))
+        return transcript
+    }
+    func testConnection() async throws {}
+}
+
 @Suite struct RefinementChainGuardTests {
     @Test func rejectedOutputUsesRules() async {
         let chain = RefinerChain(llm: FixedRefiner(output: "4"), rules: RuleBasedRefiner())
@@ -114,6 +130,16 @@ private struct FixedRefiner: Refiner {
         #expect(outcome.text == "What is 2 plus 2.")
         #expect(outcome.refinerID == "rules")
         #expect(outcome.fallback == .rejected(.changedNumber, output: "4"))
+    }
+
+    @Test func aModelThatNeverAnswersUsesRules() async {
+        var chain = RefinerChain(llm: StalledRefiner(), rules: RuleBasedRefiner())
+        chain.timeLimit = .milliseconds(50)
+        let started = ContinuousClock.now
+        let outcome = await chain.refine("um send the report", context: RefinementContext())
+        #expect(outcome.text == "Send the report.")
+        #expect(outcome.refinerID == "rules")
+        #expect(started.duration(to: .now) < .seconds(5))
     }
 
     @Test func dictionaryIsEnforcedOnLLMOutput() async {
@@ -188,6 +214,31 @@ private struct UnexpectedRefiner: Refiner {
             }
         }
         #expect(started.duration(to: .now) < .seconds(1.5))
+    }
+}
+
+@Suite struct RefinementCleanupGuardOverflowTests {
+    /// A stuck recogniser or model can repeat a word for a whole line.
+    @Test(arguments: [
+        "hundred", "thousand", "million", "ninety nine hundred",
+        "one hundred two hundred three hundred four hundred five hundred a thousand",
+    ])
+    func endlesslyRepeatedNumberWordsDoNotOverflow(word: String) {
+        let text = Array(repeating: word, count: 40).joined(separator: " ")
+        #expect(CleanupGuard.rejection(input: text, output: text) == nil)
+    }
+
+    @Test func aListOfHundredsReadsAsSeparateNumbers() {
+        #expect(CleanupGuard.rejection(
+            input: "one hundred two hundred three hundred four hundred five hundred six hundred "
+                + "seven hundred eight hundred nine hundred",
+            output: "100, 200, 300, 400, 500, 600, 700, 800, 900.") == nil)
+    }
+
+    @Test func hundredsStillReadAsOneNumber() {
+        #expect(CleanupGuard.rejection(
+            input: "send twenty five hundred invoices by friday please",
+            output: "Send 2500 invoices by Friday, please.") == nil)
     }
 }
 

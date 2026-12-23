@@ -127,6 +127,43 @@ import Testing
         #expect(script.learned == [.init(wrong: "Jordn", right: "Jordan")])
     }
 
+    /// A field in a slow app: the paste replaces the selected text only some
+    /// time after insertion has returned.
+    @MainActor
+    private final class SlowField {
+        var text: String
+        private let pasted: String
+        private var elapsed: TimeInterval = 0
+
+        init(selected: String, pasted: String) {
+            self.text = selected
+            self.pasted = pasted
+        }
+
+        func advance(_ seconds: TimeInterval) {
+            elapsed += seconds
+            if elapsed >= 0.3 { text = pasted }
+        }
+    }
+
+    @Test func doesNotLearnFromOwnPasteArrivingLate() async {
+        // Read before the paste lands, this pair would infer Jon → Uncle Jon.
+        let field = SlowField(selected: "meet Jon.", pasted: "meet Uncle Jon")
+        var learned: [CorrectionInference.Correction] = []
+        let observer = PostInsertObserver(
+            readField: { field.text },
+            readFrontmost: { "com.example.app" },
+            // Main-actor sleeper: no executor hops, so the whole observation
+            // finishes well inside the yield budget.
+            sleeper: { @MainActor seconds in field.advance(seconds) }
+        )
+        observer.onLearnedCorrection = { learned.append($0) }
+        observer.begin(insertedText: "meet Uncle Jon", targetBundleID: "com.example.app")
+        await waitForCompletion()
+        #expect(field.text == "meet Uncle Jon")
+        #expect(learned.isEmpty)
+    }
+
     @Test func abortsWhenFrontmostAppChanges() async {
         let inserted = "send it to Jordn now"
         let script = Script(

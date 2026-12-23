@@ -13,6 +13,10 @@ final class PostInsertObserver {
     static let observationWindow: TimeInterval = 15
     static let pollInterval: TimeInterval = 1
     static let quiescencePeriod: TimeInterval = 2
+    /// Insertion returns as soon as ⌘V is posted; slow apps (Electron,
+    /// terminals) need this long to show the text. A baseline read earlier
+    /// would make our own paste look like a user edit.
+    static let settleDelay: TimeInterval = 0.4
 
     static var maximumPollCount: Int { Int(observationWindow / pollInterval) + 1 }
     static var requiredStablePollCount: Int { Int(quiescencePeriod / pollInterval) }
@@ -57,7 +61,9 @@ final class PostInsertObserver {
     }
 
     private func run(insertedText: String, targetBundleID: String) async {
-        // Snapshot right after insertion = the diff baseline. If the field
+        do { try await sleeper(Self.settleDelay) } catch { return }
+        guard !Task.isCancelled, readFrontmost() == targetBundleID else { return }
+        // Snapshot once the insertion has settled = the diff baseline. If the field
         // isn't readable yet, the first successful poll becomes the baseline.
         var baseline = normalized(readField())
         var latest: String?

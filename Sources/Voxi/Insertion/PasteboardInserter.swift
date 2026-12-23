@@ -18,6 +18,8 @@ extension NSPasteboard.PasteboardType {
 /// Timings follow what VoiceInk and espanso converged on: 100ms between the
 /// pasteboard write and Cmd+V, 10ms between key events, and a >=300ms floor
 /// before restoring (slow apps — Electron, RDP — read the pasteboard late).
+/// That last wait happens after `insert` returns: the text has already landed,
+/// so the caller shouldn't sit on "Working…" for it.
 @MainActor
 enum PasteboardInserter {
 
@@ -69,16 +71,55 @@ enum PasteboardInserter {
         return true
     }
 
+    // MARK: - Pending restore
+
+    /// The restore still owed to the previous insert, if any.
+    private static var pendingRestore: Task<Void, Never>?
+    /// Identifies the newest restore so a finishing one only clears itself.
+    private static var restoreGeneration = 0
+
+    /// Returns once no restore is outstanding.
+    static func awaitPendingRestore() async {
+        while let pending = pendingRestore { await pending.value }
+    }
+
+    /// Unstructured on purpose: the restore must still happen when the caller's
+    /// task finishes or is cancelled. With `restore` false the task only holds
+    /// the window, so a following insert can't overwrite the transcript before
+    /// a slow app has read it.
+    private static func scheduleRestore(
+        _ snapshot: PasteboardSnapshot,
+        to pasteboard: NSPasteboard,
+        expectedChangeCount: Int,
+        restore: Bool,
+        after delay: Duration
+    ) {
+        restoreGeneration += 1
+        let generation = restoreGeneration
+        pendingRestore = Task {
+            try? await Task.sleep(for: delay)
+            if restore {
+                restoreIfUnchanged(snapshot, to: pasteboard, expectedChangeCount: expectedChangeCount)
+            }
+            if generation == restoreGeneration { pendingRestore = nil }
+        }
+    }
+
     // MARK: - Full tier-2/3 flow
 
-    /// Runs the paste dance on the general pasteboard. `paste` posts Cmd+V by
-    /// whatever mechanism the selected tier uses (CGEvent or AppleScript).
+    /// Runs the paste dance, returning as soon as `paste` has completed; the
+    /// restore follows in the background. `paste` posts Cmd+V by whatever
+    /// mechanism the selected tier uses (CGEvent or AppleScript). If it throws,
+    /// no restore is scheduled and the transcript stays on the clipboard.
     static func insert(
         _ text: String,
         settings: InsertionSettings,
+        pasteboard: NSPasteboard = .general,
         paste: @MainActor () async throws -> Void
     ) async throws {
-        let pasteboard = NSPasteboard.general
+        // Snapshotting over an unrestored transcript would save it as the
+        // user's clipboard and lose the real one.
+        await awaitPendingRestore()
         // Snapshotting is a programmatic pasteboard READ (macOS 15.4+ alerts);
         // skip it entirely when restore is off.
         let snap = settings.restoreClipboard ? snapshot(of: pasteboard) : []
@@ -86,11 +127,10 @@ enum PasteboardInserter {
 
         try await Task.sleep(for: .milliseconds(100))
         try await paste()
-        try await Task.sleep(for: .milliseconds(max(300, settings.restoreDelayMilliseconds)))
-
-        if settings.restoreClipboard {
-            restoreIfUnchanged(snap, to: pasteboard, expectedChangeCount: ourChangeCount)
-        }
+        scheduleRestore(
+            snap, to: pasteboard, expectedChangeCount: ourChangeCount,
+            restore: settings.restoreClipboard,
+            after: .milliseconds(max(300, settings.restoreDelayMilliseconds)))
     }
 
     /// Synthesizes Cmd+V. `.privateState` isolates the synthetic events from

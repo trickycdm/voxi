@@ -178,6 +178,100 @@ import Testing
     }
 }
 
+/// Serialized: the pending restore is shared static state.
+@MainActor
+@Suite(.serialized) struct PasteboardInsertFlowTests {
+    private struct PasteFailure: Error {}
+
+    private func makePasteboard(holding text: String) -> NSPasteboard {
+        let pb = NSPasteboard(name: NSPasteboard.Name("com.colin.voxi.tests.\(UUID().uuidString)"))
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        return pb
+    }
+
+    private func insert(
+        _ text: String, on pb: NSPasteboard, settings: InsertionSettings = InsertionSettings()
+    ) async throws {
+        try await PasteboardInserter.insert(text, settings: settings, pasteboard: pb) {}
+    }
+
+    @Test func returnsBeforeRestoring() async throws {
+        let pb = makePasteboard(holding: "original")
+        defer { pb.releaseGlobally() }
+
+        try await insert("dictated", on: pb)
+        #expect(pb.string(forType: .string) == "dictated")
+
+        await PasteboardInserter.awaitPendingRestore()
+        #expect(pb.string(forType: .string) == "original")
+    }
+
+    @Test func backToBackInsertsRestoreTheUsersClipboard() async throws {
+        let pb = makePasteboard(holding: "original")
+        defer { pb.releaseGlobally() }
+
+        try await insert("first", on: pb)
+        try await insert("second", on: pb)
+        try await insert("third", on: pb)
+        #expect(pb.string(forType: .string) == "third")
+
+        await PasteboardInserter.awaitPendingRestore()
+        #expect(pb.string(forType: .string) == "original")
+    }
+
+    @Test func failedPasteSchedulesNoRestore() async {
+        let pb = makePasteboard(holding: "original")
+        defer { pb.releaseGlobally() }
+
+        do {
+            try await PasteboardInserter.insert(
+                "dictated", settings: InsertionSettings(), pasteboard: pb
+            ) { throw PasteFailure() }
+            Issue.record("expected the paste failure to propagate")
+        } catch {
+            #expect(error is PasteFailure)
+        }
+
+        await PasteboardInserter.awaitPendingRestore()
+        #expect(pb.string(forType: .string) == "dictated")
+    }
+
+    @Test func copyDuringRestoreWindowSurvives() async throws {
+        let pb = makePasteboard(holding: "original")
+        defer { pb.releaseGlobally() }
+
+        try await insert("dictated", on: pb)
+        pb.clearContents()
+        pb.setString("user copied this", forType: .string)
+
+        await PasteboardInserter.awaitPendingRestore()
+        #expect(pb.string(forType: .string) == "user copied this")
+    }
+
+    @Test func clipboardFallbackDuringRestoreWindowSurvives() async throws {
+        let pb = makePasteboard(holding: "original")
+        defer { pb.releaseGlobally() }
+
+        try await insert("dictated", on: pb)
+        PasteboardInserter.writeForUser("words with nowhere to go", to: pb)
+
+        await PasteboardInserter.awaitPendingRestore()
+        #expect(pb.string(forType: .string) == "words with nowhere to go")
+    }
+
+    @Test func restoreOffLeavesTranscript() async throws {
+        let pb = makePasteboard(holding: "original")
+        defer { pb.releaseGlobally() }
+        var settings = InsertionSettings()
+        settings.restoreClipboard = false
+
+        try await insert("dictated", on: pb, settings: settings)
+        await PasteboardInserter.awaitPendingRestore()
+        #expect(pb.string(forType: .string) == "dictated")
+    }
+}
+
 @Suite struct InsertionSettingsTests {
     @Test func codableRoundTrip() throws {
         var settings = InsertionSettings()

@@ -30,6 +30,12 @@ final class AppState {
 
     private(set) var lastError: String?
 
+    /// Whether there is a dictation for the menu's history items to act on.
+    private(set) var hasHistory = false
+    /// The dictation the Hub should show in the "Fix a Word" sheet.
+    var fixWordEntry: HistoryEntry?
+    @ObservationIgnored private var historyTask: Task<Void, Never>?
+
     func start(updater: UpdaterController) {
         voxiLog.info("Voxi starting")
         hubWindow = HubWindowController(appState: self, updater: updater)
@@ -51,6 +57,7 @@ final class AppState {
             self.coordinator = coordinator
 
             wirePill(coordinator: coordinator)
+            watchHistory(history)
         } catch {
             lastError = "Database unavailable: \(error.localizedDescription)"
             voxiLog.fault("AppDatabase init failed: \(error.localizedDescription)")
@@ -92,11 +99,56 @@ final class AppState {
     func shutdown() {
         voxiLog.info("Voxi shutting down")
         eventTask?.cancel()
+        historyTask?.cancel()
         hotkeys.stop()
     }
 
     func openHub() {
         hubWindow?.show()
+    }
+
+    // MARK: - Last dictation
+
+    func requestFixWord(_ entry: HistoryEntry) {
+        openHub()
+        // Asking again for the open sheet must not reset what was typed.
+        if fixWordEntry?.id != entry.id { fixWordEntry = entry }
+    }
+
+    func fixLastDictation() {
+        Task {
+            guard let entry = try? await historyStore?.recent(limit: 1).first else { return }
+            requestFixWord(entry)
+        }
+    }
+
+    func pasteLastDictation() {
+        guard let historyStore else { return }
+        let paste = PasteLastDictation(
+            latest: { try await historyStore.recent(limit: 1).first },
+            insert: { [inserter] text in _ = try await inserter.insert(text) },
+            notify: { [weak self] message in
+                // A notice must not replace the recording pill.
+                guard let self, self.coordinator?.isCapturing != true else { return }
+                self.pill.transition(to: .notice(message))
+            })
+        Task {
+            // Let the menu finish closing so the target app has its focus back.
+            try? await Task.sleep(for: .milliseconds(150))
+            await paste.run()
+        }
+    }
+
+    private func watchHistory(_ store: HistoryStore) {
+        historyTask = Task { [weak self] in
+            do {
+                for try await rows in store.observeRecent(limit: 1) {
+                    self?.hasHistory = !rows.isEmpty
+                }
+            } catch {
+                voxiLog.warning("History observation ended: \(error.localizedDescription)")
+            }
+        }
     }
 
     // MARK: - Pill wiring

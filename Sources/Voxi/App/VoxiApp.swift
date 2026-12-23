@@ -106,6 +106,16 @@ struct MenuBarContent: View {
 
         Divider()
 
+        Button("Paste Last Dictation") {
+            appState.pasteLastDictation()
+        }
+        .disabled(!appState.hasHistory)
+
+        Button("Fix a Word…") {
+            appState.fixLastDictation()
+        }
+        .disabled(!appState.hasHistory)
+
         Button("Open Hub") {
             appState.openHub()
         }

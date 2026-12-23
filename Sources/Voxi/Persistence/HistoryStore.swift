@@ -28,6 +28,16 @@ struct HistoryStore: Sendable {
         }
     }
 
+    /// Changes a stored entry in one transaction. Does nothing when the entry
+    /// has been deleted, so an edit never brings it back.
+    func update(id: UUID, _ change: @escaping @Sendable (inout HistoryEntry) -> Void) async throws {
+        try await database.dbQueue.write { db in
+            guard var entry = try HistoryEntry.fetchOne(db, key: id.uuidString.lowercased()) else { return }
+            change(&entry)
+            try entry.update(db)
+        }
+    }
+
     /// Newest first. `offset` supports paging in the Hub.
     func recent(limit: Int, offset: Int = 0) async throws -> [HistoryEntry] {
         try await database.dbQueue.read { db in

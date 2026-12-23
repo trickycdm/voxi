@@ -88,8 +88,13 @@ struct HistoryView: View {
     @State private var confirmingClearAll = false
     @FocusState private var searchFocused: Bool
 
-    init(store: HistoryStore) {
+    private let fixingWord: Bool
+    private let onFixWord: (HistoryEntry) -> Void
+
+    init(store: HistoryStore, fixingWord: Bool, onFixWord: @escaping (HistoryEntry) -> Void) {
         _model = State(initialValue: HistoryModel(store: store))
+        self.fixingWord = fixingWord
+        self.onFixWord = onFixWord
     }
 
     // Board layout (Pit Wall, direction A): no pane title — the rail carries
@@ -101,6 +106,10 @@ struct HistoryView: View {
             ledger
         }
         .task { await model.observeRecent() }
+        // Search results are a one-off query, so re-run it after a fix.
+        .onChange(of: fixingWord) { _, fixing in
+            if !fixing { Task { await model.searchNow() } }
+        }
         .task(id: model.searchText) {
             // Debounce: typing restarts this task; only a 200ms-stable query hits FTS.
             guard case .search = model.mode else { return }
@@ -210,7 +219,8 @@ struct HistoryView: View {
             onDelete: {
                 Task { await model.delete(entry) }
                 if expandedID == entry.id { expandedID = nil }
-            })
+            },
+            onFixWord: { onFixWord(entry) })
     }
 
     @ViewBuilder
@@ -238,6 +248,7 @@ struct HistoryCardView: View {
     let isExpanded: Bool
     let onToggle: () -> Void
     let onDelete: () -> Void
+    let onFixWord: () -> Void
 
     @State private var hovering = false
     @State private var justCopied = false
@@ -288,6 +299,11 @@ struct HistoryCardView: View {
         // clicks during text selection don't snap it shut.
         .onTapGesture { if !isExpanded { onToggle() } }
         .onHover { hovering = $0 }
+        .contextMenu {
+            Button("Fix a Word…", action: onFixWord)
+            Button("Copy Final Text", action: copyFinalText)
+            Button("Delete", role: .destructive, action: onDelete)
+        }
     }
 
     private var meta: some View {
@@ -357,20 +373,25 @@ struct HistoryCardView: View {
         }
     }
 
+    private func copyFinalText() {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(entry.finalText, forType: .string)
+        justCopied = true
+        Task {
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            justCopied = false
+        }
+    }
+
     private var actions: some View {
         HStack {
             Button(justCopied ? "Copied" : "Copy Final Text",
-                   systemImage: justCopied ? "checkmark" : "doc.on.doc") {
-                let pasteboard = NSPasteboard.general
-                pasteboard.clearContents()
-                pasteboard.setString(entry.finalText, forType: .string)
-                justCopied = true
-                Task {
-                    try? await Task.sleep(nanoseconds: 1_200_000_000)
-                    justCopied = false
-                }
-            }
+                   systemImage: justCopied ? "checkmark" : "doc.on.doc",
+                   action: copyFinalText)
             .buttonStyle(.bordered)
+            Button("Fix a Word", systemImage: "character.cursor.ibeam", action: onFixWord)
+                .buttonStyle(.bordered)
             Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
                 .buttonStyle(.borderless)
             Spacer()

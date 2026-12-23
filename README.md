@@ -17,6 +17,7 @@ Hold a key, say what you mean, let go. Your words appear at the cursor of whatev
 - **A refiner that cannot strand you.** A rule-based cleanup pass works fully offline. You can layer an LLM on top — a built-in on-device model (downloaded once, runs in-process), your own Ollama / LM Studio / llama.cpp endpoint, or the Anthropic API with your own key; if the LLM errors, refinement falls back to rules and your words still land.
 - **Three-tier insertion.** Accessibility API first, pasteboard if that fails, AppleScript as an opt-in last resort.
 - **History with full-text search**, a personal dictionary for the words ASR keeps mangling, and a floating pill with a live waveform and the name of the mic that is actually listening.
+- **Teach it a word in seconds.** Choose **Fix a Word…**, click what Voxi got wrong, type what it should be. It goes into your dictionary and the dictation is corrected too.
 - **No accounts, no telemetry.**
 
 ## The look
@@ -36,7 +37,7 @@ The palette is racing green and cream, worn like a vintage enamel badge. The flo
 
 All chords are configurable in Hub → Settings → Hotkeys. If fn triggers the system Globe action, set *System Settings → Keyboard → "Press 🌐 key to" → Do Nothing*; onboarding walks you through it.
 
-The menu bar roundel opens the **Hub**: history with full-text search, your dictionary, and settings for the mic, ASR engine and model downloads, refiner backends, and launch at login.
+The menu bar roundel has **Paste Last Dictation**, which puts your latest words at the cursor again, and **Fix a Word…**, which teaches Voxi a spelling from that dictation (every History entry offers it too). It also opens the **Hub**: history with full-text search, your dictionary, and settings for the mic, ASR engine and model downloads, refiner backends, and launch at login.
 
 **Permissions.** Voxi needs Microphone (capture) and one broad permission for global hotkeys and text insertion: it has to notice the Fn key in any app and type at the cursor wherever it is. Onboarding requests both and re-checks them live.
 

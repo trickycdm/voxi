@@ -36,6 +36,19 @@ struct DictionaryStore: Sendable {
         }
     }
 
+    /// Deletes and saves (insert, or update by id) in one transaction.
+    /// Deletes run first so a removed term can be reused.
+    func apply(save entries: [DictionaryEntry], delete ids: [UUID]) async throws {
+        try await database.dbQueue.write { db in
+            for id in ids {
+                try DictionaryEntry.deleteOne(db, key: id.uuidString.lowercased())
+            }
+            for entry in entries {
+                try entry.save(db)
+            }
+        }
+    }
+
     func delete(id: UUID) async throws {
         _ = try await database.dbQueue.write { db in
             try DictionaryEntry.deleteOne(db, key: id.uuidString.lowercased())

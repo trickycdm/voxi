@@ -8,6 +8,7 @@ struct HubView: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
+        @Bindable var appState = appState
         HStack(spacing: 0) {
             HubRailView(selection: $section)
             detail
@@ -18,6 +19,18 @@ struct HubView: View {
         .ignoresSafeArea(.container, edges: .top)
         // Matches the window's contentMinSize.
         .frame(minWidth: 880, minHeight: 520)
+        // The menu can ask while another section is showing.
+        .onChange(of: appState.fixWordEntry?.id, initial: true) { _, id in
+            if id != nil { section = .history }
+        }
+        .sheet(item: $appState.fixWordEntry) { entry in
+            if let history = appState.historyStore, let dictionary = appState.dictionaryStore {
+                FixWordView(model: FixWordModel(
+                    entry: entry,
+                    service: FixWordService(history: history, dictionary: dictionary)))
+                    .id(entry.id)
+            }
+        }
     }
 
     @ViewBuilder
@@ -25,7 +38,10 @@ struct HubView: View {
         switch section {
         case .history:
             if let store = appState.historyStore {
-                HistoryView(store: store)
+                HistoryView(
+                    store: store,
+                    fixingWord: appState.fixWordEntry != nil,
+                    onFixWord: appState.requestFixWord)
             } else {
                 databaseUnavailable
             }

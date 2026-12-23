@@ -15,7 +15,7 @@ One voice session runs end-to-end through `DictationCoordinator`: a hotkey chord
 
 | Module | Owns | Key seam |
 |---|---|---|
-| App | Composition root (`AppState`), `@main` scene, `DictationCoordinator`, `DictationDelivery` (history, then insert), `PipelineTrace` (timing log line), headless `CLIMode`, `UpdaterController` (Sparkle 2, Release-only) | Optional-closure hooks wire components |
+| App | Composition root (`AppState`), `@main` scene, `DictationCoordinator`, `DictationDelivery` (history, then insert), `PasteLastDictation`, `PipelineTrace` (timing log line), headless `CLIMode`, `UpdaterController` (Sparkle 2, Release-only) | Optional-closure hooks wire components |
 | Capture | `AVAudioEngine` mic tap → 16 kHz mono Float32 + ~30 Hz levels | `CapturedAudio` out; one consumer per instance |
 | Hotkeys | The single `CGEventTap`, chord persistence, permission polling | Pure `ChordStateMachine`; `AsyncStream<HotkeyEvent>` |
 | Transcription | Pluggable ASR: Parakeet (default), WhisperKit | `ASREngine` protocol + `ASREngineRegistry` |
@@ -24,7 +24,7 @@ One voice session runs end-to-end through `DictationCoordinator`: a hotkey chord
 | DesignSystem | Color/radius/spacing tokens (asset catalog) | Theme.swift Color/NSColor accessors; plaque text style |
 | Pill | Floating status panel (one `NSPanel` for app lifetime) | Pure `PillTimingPolicy` decides visibility; pure `PillLayoutPolicy` decides screen position (Dock-aware) |
 | Persistence | GRDB (`history` + FTS5, `dictionaryEntry`) | Append-only migrations; Sendable records |
-| Hub | History/dictionary/settings window (`HubWindowController`, one NSWindow per app lifetime) | — |
+| Hub | History/dictionary/settings window (`HubWindowController`, one NSWindow per app lifetime), Fix a Word sheet | Pure `FixWordText` / `WordSelection` / `DictionaryTeaching`; `FixWordService` applies |
 | Onboarding | First-run permission walkthrough + speech-model download (plain `NSWindow`, pre-scene) | Pure `OnboardingModel` step/gate logic; reuses Hub's `SpeechModel` observable |
 
 Extension points: a new speech engine or refiner backend is one file + one registry line (see `steering/CODING_CONVENTIONS.md`).
@@ -82,6 +82,7 @@ Extension points: a new speech engine or refiner backend is one file + one regis
 | 2026-12-23 | Correction learning removed (the post-insert field observer, its toggle, onboarding step and "Learned Corrections" list) | It re-read the whole focused field about once a second for up to 15 s after every dictation, and had learned one word in 752 dictations. Migration v5 drops the `learnedCorrection` table; words already learned remain ordinary dictionary entries. A manual "Fix a Word…" action is planned as the replacement |
 | 2026-12-23 | Parakeet Ultra offered, v3 stays recommended; recognition biasing from the dictionary tried and rejected | Synthetic speech, 5 names, 50 clips with them and 80 without. With no biasing v3 got 13/50 names and Ultra 11/50. Decode-time biasing at the default weight gave v3 15/50 but rewrote 4 of the 80 ordinary clips. CTC rescoring at its cautious setting got v3 25/50 with none rewritten, but needs a second ~113 MB model. Names are left to the dictionary after transcription Dictionary misspellings applied after transcription got 84% of the names right on voices they were not built from, so names are fixed there instead |
 | 2026-12-23 | Permission reported as none / some apps / full, with wording that follows the OS version | macOS 27.3 renamed Accessibility to "System & App Protection Override" and added "Choose Apps", under which `AXIsProcessTrusted()` still returns true. Limited access is shown as limited and does not block onboarding. The tap's behaviour under it is untested |
+| 2026-12-23 | Teaching a word is a sheet over one dictation ("Fix a Word"), with no new global shortcut | Dictionary misspellings work but were awkward to add. The sheet learns the raw-transcript form where it differs from the final text, because that is what the dictionary is applied to; ordinary English phrases warn but are allowed |
 
 ## Open Items
 

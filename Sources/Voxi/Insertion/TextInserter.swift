@@ -64,6 +64,11 @@ final class TextInserter {
         self.settings = settings
     }
 
+    /// Whether the focused field is a password field, which `insert` refuses.
+    var targetIsSecureField: Bool {
+        AXFocus.frontmostTarget().map(AXFocus.isSecureField) ?? false
+    }
+
     func insert(_ text: String) async throws -> InsertionOutcome {
         guard let target = AXFocus.frontmostTarget() else {
             throw InsertionError.noFocusedElement

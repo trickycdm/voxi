@@ -298,3 +298,50 @@ private func pcmBuffer(
         }
     }
 }
+
+// MARK: - Silence gate
+
+@Suite struct SilenceGateTests {
+    private func silence(seconds: Double) -> [Float] {
+        [Float](repeating: 0, count: Int(16_000 * seconds))
+    }
+
+    private func verdict(_ samples: [Float]) -> SignalGuard.Verdict {
+        let audio = CapturedAudio(samples: samples)
+        return SignalGuard.verdict(
+            peak: audio.peakLevel, rms: audio.loudestWindowRMS, duration: audio.duration)
+    }
+
+    @Test func quietSpeechBetweenLongPausesIsKept() {
+        let tone = sineSamples(frequency: 200, amplitude: 0.02, sampleRate: 16_000, seconds: 0.6)
+        let audio = CapturedAudio(samples: silence(seconds: 5) + tone + silence(seconds: 5))
+        // The old whole-clip rule would have discarded this.
+        #expect(audio.rmsLevel < SignalGuard.rmsThreshold)
+        #expect(!audio.isLikelySilence)
+    }
+
+    @Test func digitalSilenceIsNoSignal() {
+        #expect(verdict(silence(seconds: 2)) == .noSignal)
+    }
+
+    @Test func uniformLowRoomNoiseIsTooQuiet() {
+        let hum = sineSamples(frequency: 120, amplitude: 0.005, sampleRate: 16_000, seconds: 3)
+        #expect(verdict(hum) == .tooQuiet)
+        // A stray peak over the peak threshold doesn't rescue it.
+        var spiked = hum
+        spiked[20_000] = 0.05
+        #expect(verdict(spiked) == .tooQuiet)
+    }
+
+    @Test func singleShortClickIsTooQuiet() {
+        // 10 ms at high level, placed across a slice boundary.
+        var samples = silence(seconds: 2)
+        for index in 15_920..<16_080 { samples[index] = 0.6 }
+        #expect(verdict(samples) == .tooQuiet)
+    }
+
+    @Test func tooShortClipIsRejectedHoweverLoud() {
+        let tone = sineSamples(frequency: 200, amplitude: 0.5, sampleRate: 16_000, seconds: 0.2)
+        #expect(verdict(tone) == .tooShort)
+    }
+}

@@ -16,6 +16,43 @@ enum AudioLevelMath {
         return vDSP.rootMeanSquare(samples)
     }
 
+    /// RMS of the loudest 300 ms stretch of 16 kHz audio; whole-input RMS when
+    /// shorter than that. The two loudest 20 ms slices of each window are left
+    /// out, so a single click can't pass for speech while sustained sound is
+    /// barely affected. One pass, holding only one window's slice energies.
+    static func loudestWindowRMS(_ samples: [Float]) -> Float {
+        let sliceLength = 320     // 20 ms
+        let slicesPerWindow = 15  // 300 ms
+        let sliceCount = samples.count / sliceLength
+        guard sliceCount >= slicesPerWindow else { return rms(samples) }
+
+        var energies = [Float](repeating: 0, count: slicesPerWindow)
+        var loudest: Float = 0
+        samples.withUnsafeBufferPointer { buffer in
+            for slice in 0..<sliceCount {
+                let start = slice * sliceLength
+                energies[slice % slicesPerWindow] = vDSP.sumOfSquares(
+                    UnsafeBufferPointer(rebasing: buffer[start..<start + sliceLength]))
+                guard slice >= slicesPerWindow - 1 else { continue }
+
+                var sum: Float = 0
+                var first: Float = 0
+                var second: Float = 0
+                for energy in energies {
+                    sum += energy
+                    if energy > first {
+                        second = first
+                        first = energy
+                    } else if energy > second {
+                        second = energy
+                    }
+                }
+                loudest = max(loudest, sum - first - second)
+            }
+        }
+        return (loudest / Float((slicesPerWindow - 2) * sliceLength)).squareRoot()
+    }
+
     /// dB range mapped onto the 0...1 waveform level. -50 dBFS (background
     /// noise on a decent mic) maps to 0; -6 dBFS (loud speech) maps to 1.
     static let levelFloorDB: Float = -50

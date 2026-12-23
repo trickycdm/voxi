@@ -10,21 +10,41 @@ struct CapturedAudio: Sendable {
     /// RMS over the whole capture.
     var rmsLevel: Float
 
+    /// RMS of the loudest ~300 ms, so pauses don't dilute quiet speech.
+    var loudestWindowRMS: Float { AudioLevelMath.loudestWindowRMS(samples) }
+
     /// Heuristic: true when the audio is likely silence/noise that Whisper-class
     /// models hallucinate on. Thresholds unit-tested in SignalGuardTests.
     var isLikelySilence: Bool {
-        SignalGuard.isLikelySilence(peak: peakLevel, rms: rmsLevel, duration: duration)
+        SignalGuard.isLikelySilence(peak: peakLevel, rms: loudestWindowRMS, duration: duration)
     }
 }
 
 /// Pure threshold logic, separated for unit testing.
 enum SignalGuard {
+    enum Verdict: String, Sendable {
+        case speech
+        case tooShort
+        /// Every sample was exactly zero: a dead or muted input, not a quiet one.
+        case noSignal
+        case tooQuiet
+    }
+
     static let peakThreshold: Float = 0.015
     static let rmsThreshold: Float = 0.004
+    /// Anything shorter is too short to contain speech.
+    static let minimumDuration: TimeInterval = 0.35
+
+    /// `rms` is the loudest-window RMS, not the whole-clip one.
+    static func verdict(peak: Float, rms: Float, duration: TimeInterval) -> Verdict {
+        if duration < minimumDuration { return .tooShort }
+        if peak == 0 { return .noSignal }
+        if peak < peakThreshold || rms < rmsThreshold { return .tooQuiet }
+        return .speech
+    }
 
     static func isLikelySilence(peak: Float, rms: Float, duration: TimeInterval) -> Bool {
-        if duration < 0.35 { return true }          // too short to contain speech
-        return peak < peakThreshold || rms < rmsThreshold
+        verdict(peak: peak, rms: rms, duration: duration) != .speech
     }
 }
 

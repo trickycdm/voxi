@@ -153,7 +153,7 @@ struct RefinementSettingsSection: View {
             }
 
             switch model.config.backend {
-            case .rules, .localLLM:
+            case .rules, .localLLM, .apple:
                 EmptyView()
             case .openAICompat:
                 TextField(
@@ -252,6 +252,8 @@ struct RefinementSettingsSection: View {
             nil
         case .localLLM:
             "A small model refines text right on this Mac — nothing leaves it, no key needed."
+        case .apple:
+            "The model built into macOS refines text on this Mac — nothing leaves it."
         case .openAICompat:
             "Covers Ollama, LM Studio, and llama.cpp servers."
         case .anthropic:

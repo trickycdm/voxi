@@ -241,10 +241,13 @@ import Testing
     }
 
     @Test func rejectsExtraArguments() {
-        #expect(CLIMode.parse(["--refine-eval", "/tmp/cases.txt", "--engine"])
-            == .invalid("--refine-eval takes only an optional transcript-file path"))
-        #expect(CLIMode.parse(["--transcribe", "a.wav", "--refine-eval"])
-            == .invalid("--refine-eval takes only an optional transcript-file path"))
+        for args in [["--refine-eval", "/tmp/cases.txt", "--engine"],
+                     ["--transcribe", "a.wav", "--refine-eval"]] {
+            guard case .invalid = CLIMode.parse(args) else {
+                Issue.record("accepted \(args)")
+                continue
+            }
+        }
     }
 
     @Test func chatbotVerdictHeuristics() {

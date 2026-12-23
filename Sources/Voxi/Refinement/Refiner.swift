@@ -17,8 +17,9 @@ enum RefinerError: Error, LocalizedError {
     }
 }
 
-/// A pluggable transcript post-processor. Three backends ship in v1:
-/// rule-based (always available), OpenAI-compatible local endpoint, Anthropic API.
+/// A pluggable transcript post-processor. Backends: rule-based (always
+/// available), two on-device models (bundled llama.cpp, Apple's),
+/// an OpenAI-compatible server and the Anthropic API.
 protocol Refiner: Sendable {
     var id: String { get }
     var displayName: String { get }
@@ -28,4 +29,12 @@ protocol Refiner: Sendable {
 
     /// Cheap connectivity check for the Settings "Test connection" button.
     func testConnection() async throws
+
+    /// Best-effort warm-up, called when recording starts. Must be cheap to
+    /// call, must not throw, and may do nothing.
+    func prewarm(context: RefinementContext) async
+}
+
+extension Refiner {
+    func prewarm(context: RefinementContext) async {}
 }

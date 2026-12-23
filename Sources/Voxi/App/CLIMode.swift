@@ -32,20 +32,19 @@ enum CLIMode {
         case request(TranscribeRequest)
         /// Run the refiner eval corpus (no audio involved). Optional path to
         /// a text file with one transcript per line; nil = built-in corpus.
-        case refineEval(inputPath: String?)
+        /// A nil `backend` evaluates the saved settings; otherwise they are
+        /// neither read nor written. `model` is a GGUF id, or `plain` /
+        /// `guided` for the Apple backend. `prewarm` warms the backend before
+        /// each case, as recording start would.
+        case refineEval(
+            inputPath: String?, backend: RefinerBackendID? = nil,
+            model: String? = nil, prewarm: Bool = false)
     }
 
     /// Parses everything after the executable path.
     static func parse(_ args: [String]) -> ParseOutcome {
-        if let flagIndex = args.firstIndex(of: "--refine-eval") {
-            guard args.count <= 2 else {
-                return .invalid("--refine-eval takes only an optional transcript-file path")
-            }
-            let next = args.indices.contains(flagIndex + 1) ? args[flagIndex + 1] : nil
-            if flagIndex != 0 || (next?.hasPrefix("--") ?? false) {
-                return .invalid("--refine-eval takes only an optional transcript-file path")
-            }
-            return .refineEval(inputPath: next)
+        if args.contains("--refine-eval") {
+            return parseRefineEval(args)
         }
 
         let pipelineFlags: [String: TranscribeRequest.Pipeline] = [
@@ -87,6 +86,44 @@ enum CLIMode {
         return .request(request)
     }
 
+    private static func parseRefineEval(_ args: [String]) -> ParseOutcome {
+        let usage = "--refine-eval takes only an optional transcript-file path, "
+            + "--backend rules|local-llm|apple, --model <id> and --prewarm"
+        guard args.first == "--refine-eval" else { return .invalid(usage) }
+
+        var inputPath: String?
+        var backend: RefinerBackendID?
+        var model: String?
+        var prewarm = false
+        var rest = args.dropFirst()
+        if let first = rest.first, !first.hasPrefix("--") {
+            inputPath = first
+            rest = rest.dropFirst()
+        }
+        while let flag = rest.popFirst() {
+            if flag == "--prewarm" {
+                prewarm = true
+                continue
+            }
+            guard flag == "--backend" || flag == "--model",
+                  let value = rest.popFirst(), !value.hasPrefix("--") else {
+                return .invalid(usage)
+            }
+            if flag == "--model" {
+                model = value
+            } else if let id = RefinerBackendID(rawValue: value),
+                      [.rules, .localLLM, .apple].contains(id) {
+                backend = id
+            } else {
+                return .invalid(usage)
+            }
+        }
+        if model != nil, backend != .localLLM, backend != .apple {
+            return .invalid("--model needs --backend local-llm or apple")
+        }
+        return .refineEval(inputPath: inputPath, backend: backend, model: model, prewarm: prewarm)
+    }
+
     /// Call at app launch. Returns true when Voxi was started in CLI mode and
     /// normal app startup must be skipped; the process exits when the
     /// transcription finishes.
@@ -99,7 +136,7 @@ enum CLIMode {
             logToStderr("error: \(why)")
             logToStderr("""
             usage: Voxi --transcribe|--dictate <wav-path> [--engine <id>] [--model <id>]
-                   Voxi --refine-eval [transcripts.txt]
+                   Voxi --refine-eval [transcripts.txt] [--backend rules|local-llm|apple] [--model <id>] [--prewarm]
             """)
             exit(1)
         case .request(let request):
@@ -107,19 +144,23 @@ enum CLIMode {
                 await execute(request)
             }
             return true
-        case .refineEval(let inputPath):
+        case .refineEval(let inputPath, let backend, let model, let prewarm):
             Task {
-                await executeRefineEval(inputPath: inputPath)
+                await executeRefineEval(
+                    inputPath: inputPath, backend: backend, model: model, prewarm: prewarm)
             }
             return true
         }
     }
 
-    /// Runs each corpus transcript through the configured refiner chain and
-    /// applies the chatbot-detection heuristics. The prompt-iteration loop
-    /// for the on-device backend; exits 0 only when every case passes.
+    /// Runs each corpus transcript through a refiner chain and reports what
+    /// the guard did, how long each call took, and any chatbot replies. The
+    /// prompt-iteration loop for the on-device backends; exits 0 only when no
+    /// case trips the chatbot heuristics.
     @MainActor
-    private static func executeRefineEval(inputPath: String?) async -> Never {
+    private static func executeRefineEval(
+        inputPath: String?, backend: RefinerBackendID?, model: String?, prewarm: Bool
+    ) async -> Never {
         let cases: [LocalLLMEvalCorpus.Case]
         if let inputPath {
             guard let content = try? String(contentsOfFile: inputPath, encoding: .utf8) else {
@@ -134,28 +175,67 @@ enum CLIMode {
             cases = LocalLLMEvalCorpus.cases
         }
 
-        let chain = RefinerChain(config: .load())
-        logToStderr("refiner under eval: \(chain.activeRefinerID)")
+        let chain = refineEvalChain(backend: backend, model: model)
+        logToStderr("refiner under eval: \(chain.activeRefinerID) \(model ?? "")")
         if chain.llm == nil {
-            logToStderr("warning: no LLM backend configured — evaluating the rules refiner")
+            if let backend, backend != .rules {
+                let why = backend == .apple
+                    ? AppleModelAvailability.current.explanation : "model not downloaded or unknown"
+                logToStderr("error: \(backend.rawValue) is unavailable: \(why)")
+                exit(1)
+            }
+            logToStderr("evaluating the rules refiner")
         }
 
         var failures = 0
+        var stats = RefineEvalStats()
         for (index, evalCase) in cases.enumerated() {
+            if prewarm {
+                await chain.prewarm(context: RefinementContext())
+                try? await Task.sleep(for: .seconds(1)) // the user is still speaking
+            }
             let start = Date()
             let outcome = await chain.refine(evalCase.input, context: RefinementContext())
             let elapsed = Date().timeIntervalSince(start)
             let verdict = LocalLLMEvalCorpus.verdict(input: evalCase.input, output: outcome.text)
-            let status = verdict.isChatbotResponse ? "FAIL" : "PASS"
             if verdict.isChatbotResponse { failures += 1 }
-            print("[\(index + 1)/\(cases.count)] \(status) (\(String(format: "%.2f", elapsed))s) \(evalCase.input)")
-            print("    -> \(outcome.text)")
+            stats.record(elapsed, outcome: outcome)
+
+            let words = evalCase.input.split(separator: " ").count
+            let status = switch outcome.fallback {
+            case .none: outcome.usedLLM ? "ACCEPTED" : "RULES"
+            case .rejected(let rejection, _): "REJECTED \(rejection.rawValue)"
+            case .failed(let why): "FELL-BACK \(why)"
+            }
+            print("[\(index + 1)/\(cases.count)] \(status) (\(String(format: "%.2f", elapsed))s, \(words)w) \(evalCase.input)")
+            if case .rejected(_, let refused) = outcome.fallback {
+                print("    model wrote: \(refused.replacingOccurrences(of: "\n", with: "\\n"))")
+            }
+            print("    -> \(outcome.text.replacingOccurrences(of: "\n", with: "\\n"))")
             if verdict.isChatbotResponse {
-                logToStderr("    reason: \(verdict.reason) — expected: \(evalCase.expectation)")
+                print("    CHATBOT: \(verdict.reason) — expected: \(evalCase.expectation)")
             }
         }
+        print(stats.summary)
         print(failures == 0 ? "all \(cases.count) cases passed" : "\(failures)/\(cases.count) cases FAILED")
         terminate(failures == 0 ? 0 : 1)
+    }
+
+    /// With an explicit backend the chain is built from default settings, so
+    /// the saved ones are never read.
+    private static func refineEvalChain(backend: RefinerBackendID?, model: String?) -> RefinerChain {
+        guard let backend else { return RefinerChain(config: .load()) }
+        if backend == .apple, let model {
+            guard #available(macOS 26.0, *), let output = AppleRefiner.Output(rawValue: model) else {
+                logToStderr("error: --model for apple is plain or guided (needs macOS 26)")
+                exit(1)
+            }
+            return RefinerChain(llm: AppleRefiner(output: output), rules: RuleBasedRefiner())
+        }
+        var config = RefinerConfig()
+        config.backend = backend
+        if let model { config.localModelID = model }
+        return RefinerChain(config: config)
     }
 
     /// llama.cpp's Metal backend can assert inside atexit teardown after the

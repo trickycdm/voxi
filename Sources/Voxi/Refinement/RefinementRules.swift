@@ -37,10 +37,11 @@ enum RefinementRules {
 
     // MARK: - Self-corrections
 
-    /// Standalone spoken-correction markers. An optional leading "actually"
-    /// is swallowed so "Actually, scratch that" is treated as one marker.
-    private static let markerPattern =
-        #"(?:\bactually\b[,;]?\s+)?(?:\bscratch that\b|\bno,?\s+wait\b|\bwait,?\s+no\b)"#
+    /// The only spoken phrase the rules let delete text. An optional leading
+    /// "actually" is swallowed so "Actually, scratch that" is one marker.
+    /// "no wait" and "wait no" stay in the text: without understanding the
+    /// sentence there is no telling how much they replace.
+    private static let markerPattern = #"(?:\bactually\b[,;]?\s+)?\bscratch that\b"#
 
     /// Semantics: a correction marker cancels the content of its own sentence
     /// that precedes it; the text after the marker (optionally introduced by

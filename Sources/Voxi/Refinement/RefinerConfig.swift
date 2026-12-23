@@ -4,6 +4,7 @@ import Foundation
 enum RefinerBackendID: String, Codable, CaseIterable, Sendable {
     case rules
     case localLLM = "local-llm"
+    case apple
     case openAICompat = "openai-compat"
     case anthropic
 
@@ -11,6 +12,7 @@ enum RefinerBackendID: String, Codable, CaseIterable, Sendable {
         switch self {
         case .rules: "Rule-based (offline)"
         case .localLLM: "On-device LLM (no setup)"
+        case .apple: "Apple on-device model (macOS 26+)"
         case .openAICompat: "Server (OpenAI-compatible)"
         case .anthropic: "Anthropic API"
         }
@@ -81,6 +83,11 @@ struct RefinerConfig: Codable, Equatable, Sendable {
                 return nil  // model missing → rules-only, dictation never breaks
             }
             return LocalRefiner(modelID: localModelID)
+        case .apple:
+            guard #available(macOS 26.0, *), AppleModelAvailability.current == .available else {
+                return nil
+            }
+            return AppleRefiner()
         case .openAICompat:
             let urlString = openAIBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
             let model = openAIModel.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -115,11 +122,22 @@ struct RefinementOutcome: Sendable, Equatable {
     var text: String
     var refinerID: String
     var usedLLM: Bool
+    /// Why the LLM's work was not used; nil when it was, or none was configured.
+    var fallback: Fallback?
+
+    enum Fallback: Sendable, Equatable {
+        /// The backend threw.
+        case failed(String)
+        /// `CleanupGuard` refused the output (carried for the eval harness;
+        /// it is transcript content, so never log it).
+        case rejected(CleanupGuard.Rejection, output: String)
+    }
 }
 
 /// Runs the configured LLM refiner when there is one, with automatic
-/// fallback to the rule-based refiner on ANY error — so refinement can never
-/// break the dictation loop.
+/// fallback to the rule-based refiner on ANY error, or on output that
+/// `CleanupGuard` refuses — so refinement can never break the dictation loop.
+/// Dictionary spellings are enforced on whatever an LLM wrote.
 struct RefinerChain: Sendable {
     let llm: (any Refiner)?
     let rules: RuleBasedRefiner
@@ -142,16 +160,31 @@ struct RefinerChain: Sendable {
     /// The backend that will be tried first.
     var activeRefinerID: String { llm?.id ?? rules.id }
 
+    func prewarm(context: RefinementContext) async {
+        await llm?.prewarm(context: context)
+    }
+
     func refine(_ transcript: String, context: RefinementContext) async -> RefinementOutcome {
+        var fallback: RefinementOutcome.Fallback?
         if let llm {
             do {
-                let text = try await llm.refine(transcript, context: context)
-                return RefinementOutcome(text: text, refinerID: llm.id, usedLLM: true)
+                let output = try await llm.refine(transcript, context: context)
+                let terms = rules.terms(merging: context)
+                // Both sides get the dictionary, so a respelling it asks for
+                // never reads as a lost word.
+                let text = RefinementRules.enforceDictionary(output, terms: terms)
+                let source = RefinementRules.enforceDictionary(transcript, terms: terms)
+                guard let rejection = CleanupGuard.rejection(input: source, output: text) else {
+                    return RefinementOutcome(text: text, refinerID: llm.id, usedLLM: true)
+                }
+                voxiLog.warning("Refiner \(llm.id, privacy: .public) output rejected, using rules: \(rejection.rawValue, privacy: .public)")
+                fallback = .rejected(rejection, output: output)
             } catch {
                 voxiLog.warning("Refiner \(llm.id) failed, falling back to rules: \(error.localizedDescription)")
+                fallback = .failed(error.localizedDescription)
             }
         }
         let text = (try? await rules.refine(transcript, context: context)) ?? transcript
-        return RefinementOutcome(text: text, refinerID: rules.id, usedLLM: false)
+        return RefinementOutcome(text: text, refinerID: rules.id, usedLLM: false, fallback: fallback)
     }
 }

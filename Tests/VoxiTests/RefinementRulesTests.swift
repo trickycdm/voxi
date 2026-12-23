@@ -49,12 +49,19 @@ import Testing
     }
 
     @Test func correctionAtStart() {
-        #expect(RefinementRules.clean("No wait, send it to Sarah") == "Send it to Sarah.")
+        #expect(RefinementRules.clean("Scratch that, send it to Sarah") == "Send it to Sarah.")
     }
 
     @Test func inlineCorrectionMidSentence() {
-        #expect(RefinementRules.clean("Send it to John, no wait, send it to Sarah")
+        #expect(RefinementRules.clean("Send it to John, scratch that, send it to Sarah")
             == "Send it to Sarah.")
+    }
+
+    /// Regression: "no wait" used to delete the whole sentence before it.
+    @Test func noWaitDeletesNothing() {
+        let input = "when I click save nothing happens and I think it's the validation no wait it's the API call"
+        #expect(RefinementRules.clean(input)
+            == "When I click save nothing happens and I think it's the validation no wait it's the API call.")
     }
 
     @Test func correctionAtEndCancelsPreviousSentence() {
@@ -63,7 +70,7 @@ import Testing
     }
 
     @Test func multipleCorrectionsKeepLast() {
-        let input = "Email Bob. No wait. Email Alice. Scratch that. Email Carol."
+        let input = "Email Bob. Scratch that. Email Alice. Actually, scratch that. Email Carol."
         #expect(RefinementRules.clean(input) == "Email Carol.")
     }
 
@@ -72,8 +79,9 @@ import Testing
             == "Email Bob about the launch.")
     }
 
-    @Test func waitNoVariant() {
-        #expect(RefinementRules.clean("Order pizza. Wait, no. Order sushi.") == "Order sushi.")
+    @Test func waitNoDeletesNothing() {
+        #expect(RefinementRules.clean("Order pizza. Wait, no. Order sushi.")
+            == "Order pizza. Wait, no. Order sushi.")
     }
 
     @Test func noWaitingIsNotACorrection() {

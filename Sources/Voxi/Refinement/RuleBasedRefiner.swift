@@ -24,7 +24,8 @@ struct RuleBasedRefiner: Refiner {
         // Always available — nothing to test.
     }
 
-    private func terms(merging context: RefinementContext) -> [DictionaryTerm] {
+    /// The dictionary as it applies to one dictation.
+    func terms(merging context: RefinementContext) -> [DictionaryTerm] {
         var all = dictionary()
         let known = Set(all.map { $0.canonical.lowercased() })
         all += context.vocabulary

@@ -6,7 +6,7 @@ import Testing
 private struct StubRefiner: Refiner {
     let id = "stub-llm"
     let displayName = "Stub"
-    var result: Result<String, RefinerError> = .success("LLM cleaned text.")
+    var result: Result<String, RefinerError> = .success("Whatever.")
 
     func refine(_ transcript: String, context: RefinementContext) async throws -> String {
         try result.get()
@@ -86,7 +86,7 @@ private struct StubRefiner: Refiner {
         let chain = RefinerChain(llm: StubRefiner(), rules: RuleBasedRefiner())
         #expect(chain.activeRefinerID == "stub-llm")
         let outcome = await chain.refine("um whatever", context: RefinementContext())
-        #expect(outcome == RefinementOutcome(text: "LLM cleaned text.", refinerID: "stub-llm", usedLLM: true))
+        #expect(outcome == RefinementOutcome(text: "Whatever.", refinerID: "stub-llm", usedLLM: true))
     }
 
     @Test func fallsBackToRulesWhenLLMThrows() async {
@@ -94,7 +94,10 @@ private struct StubRefiner: Refiner {
         stub.result = .failure(.badResponse("boom"))
         let chain = RefinerChain(llm: stub, rules: RuleBasedRefiner())
         let outcome = await chain.refine("um send the report", context: RefinementContext())
-        #expect(outcome == RefinementOutcome(text: "Send the report.", refinerID: "rules", usedLLM: false))
+        #expect(outcome.text == "Send the report.")
+        #expect(outcome.refinerID == "rules")
+        #expect(!outcome.usedLLM)
+        #expect(outcome.fallback == .failed(RefinerError.badResponse("boom").localizedDescription))
     }
 
     @Test func noLLMConfiguredRunsRulesDirectly() async {

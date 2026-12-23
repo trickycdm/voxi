@@ -108,6 +108,12 @@ struct LocalRefiner: Refiner {
         )
     }
 
+    func prewarm(context: RefinementContext) async {
+        await LocalLLMEngine.shared.prefill(
+            systemPrefix: LocalLLMPrompts.stablePrefix(vocabulary: context.vocabulary),
+            modelID: modelID)
+    }
+
     func testConnection() async throws {
         guard let descriptor = LocalLLMCatalog.descriptor(for: modelID) else {
             throw RefinerError.backendUnavailable("unknown model '\(modelID)'")

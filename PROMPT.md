@@ -1,3 +1,5 @@
+> Command mode was removed in 0.8.0; this is the original spec, left as written.
+
 # Build Voxi — a local-first Wispr Flow clone for macOS with a voice Command & Control mode
 
 ## Why this exists

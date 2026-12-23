@@ -9,12 +9,12 @@ audit below and append a dated result.
 | # | Claim | What must be true in the code |
 |---|-------|-------------------------------|
 | 1 | Dictation audio never leaves the machine | Capture (`Sources/Voxi/Capture/`) feeds ASR engines that run on-device (FluidAudio Parakeet, WhisperKit). No audio buffer reaches any network API. |
-| 2 | Transcripts leave the machine only via user-configured backends | The only network calls in `Sources/` are the refiner backends (`AnthropicRefiner`, `OpenAICompatRefiner`), both inert until the user enters an endpoint/key, and user-dispatched claude CLI runs (subprocess of the user's own `claude` install, run only on an explicit Dispatch click). |
-| 3 | Nothing dispatches without an explicit user click | Voice input only creates `ActionCard`s; `QueueRunner` executes a card exclusively from the Dispatch button path. No auto-run code path exists. |
+| 2 | Transcripts leave the machine only via user-configured backends | The only code in `Sources/` that sends transcript text over the network is the refiner backends (`AnthropicRefiner`, `OpenAICompatRefiner`), both inert until the user selects one and fills in its settings. |
+| 3 | Voxi never launches other programs | No `Process()`, `NSTask` or `posix_spawn` use in `Sources/`. Related but separate: Voxi opens System Settings panes on request, the opt-in AppleScript paste asks System Events to press ⌘V, and Sparkle installs updates and relaunches Voxi. |
 | 4 | History and dictionary are local only | GRDB SQLite at `~/Library/Application Support/Voxi/voxi.sqlite`; no sync, no upload; history clearable in the Hub. |
-| 5 | No telemetry, analytics, or crash-reporting SDKs | No such imports in `Sources/` or dependencies in `project.yml` (deps: WhisperKit, FluidAudio, GRDB, Sparkle). |
-| 6 | Transcript content and API keys are never logged | Every `voxiLog` interpolation carries error descriptions, device metadata, or card IDs — never transcript text or key material (`steering/CODING_CONVENTIONS.md` rule). |
-| 7 | The complete network surface is enumerable | (a) user-configured refiner endpoints; (b) one-time model downloads from Hugging Face — speech models via WhisperKit/FluidAudio, on-device refiner GGUFs via `LocalLLMDownloader` (pinned revisions, SHA-256 verified); (c) Sparkle appcast + DMG from GitHub (Release builds only); (d) user-dispatched claude runs. Nothing else. The on-device refiner itself performs inference fully in-process — transcripts never reach the network through it. |
+| 5 | No telemetry, analytics, or crash-reporting SDKs | No such imports in `Sources/` or dependencies in `project.yml` (deps: WhisperKit, FluidAudio, GRDB, LLM.swift, Sparkle). |
+| 6 | Transcript content and API keys are never logged | Every `voxiLog` interpolation carries error descriptions, or device and timing metadata — never transcript text or key material (`steering/CODING_CONVENTIONS.md` rule). |
+| 7 | The complete network surface is enumerable | (a) user-configured refiner endpoints; (b) one-time model downloads from Hugging Face — speech models via WhisperKit/FluidAudio, on-device refiner GGUFs via `LocalLLMDownloader` (pinned revisions, SHA-256 verified); (c) Sparkle appcast + DMG from GitHub (Release builds only). Nothing else. The on-device refiner itself performs inference fully in-process — transcripts never reach the network through it. |
 
 Known accepted tradeoffs (documented in `docs/architecture.md` Open Items): LLM API
 keys live in UserDefaults, not Keychain (migration is a parked work item).

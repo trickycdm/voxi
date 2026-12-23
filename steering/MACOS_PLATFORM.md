@@ -1,13 +1,13 @@
 # macOS Platform Rules
 
-> _Cross-cutting standard — the platform contracts (TCC, event taps, windows, realtime audio, subprocesses) that Voxi depends on. These were established by local verification during M0 research (`docs/architecture.md` Decision Log); breaking one usually fails silently on some other machine or after the next rebuild, not in front of you._
+> _Cross-cutting standard — the platform contracts (TCC, event taps, windows, realtime audio) that Voxi depends on. These were established by local verification during M0 research (`docs/architecture.md` Decision Log); breaking one usually fails silently on some other machine or after the next rebuild, not in front of you._
 
 ## Windows & panels
 
-- **One instance per app lifetime, shown and hidden — never `close()`d.** The pill panel, hub, and per-card log windows follow this: create lazily, set `isReleasedWhenClosed = false` explicitly, then `orderOut`/`orderFront` for the rest of the app's life. AppKit's default (`isReleasedWhenClosed = true` for programmatic windows) frees the window out from under you on close. Exemplars: `PillPanel` via `PillController`, `HubWindowController.makeWindow`.
+- **One instance per app lifetime, shown and hidden — never `close()`d.** The pill panel and Hub window follow this: create lazily, set `isReleasedWhenClosed = false` explicitly, then `orderOut`/`orderFront` for the rest of the app's life. AppKit's default (`isReleasedWhenClosed = true` for programmatic windows) frees the window out from under you on close. Exemplars: `PillPanel` via `PillController`, `HubWindowController.makeWindow`.
 - **`orderOut` does not stop SwiftUI animations.** A hidden panel keeps rendering any `.repeating` symbol effect or `repeatForever` animation still in its view tree. The pill's idle icon did this and used about 9% CPU all day (fixed 2026-12-23). The state a window is hidden in must be static. Exemplar: `PillView`'s `.idle` case.
 - **Non-activating panels use `orderFrontRegardless()`;** real windows use `makeKeyAndOrderFront(nil)` + `NSApp.activate(ignoringOtherApps: true)`. The pill must never steal focus from the app being dictated into — that's why it's an `NSPanel` with `.nonactivatingPanel`.
-- **All app windows are controller-owned plain `NSWindow`s** (Hub via `HubWindowController`, logs via `LogWindowController`, onboarding via `AppDelegate` — see the comment at `VoxiApp.showOnboarding()`). No SwiftUI `Window` scene remains (the only scene is the `MenuBarExtra`): AppState must open windows and deep-link sections programmatically (menu bar, notification taps), and `@Environment(\.openWindow)` only exists inside a scene's environment — it is unavailable everywhere in this app, including all `NSHostingView`-hosted trees.
+- **All app windows are controller-owned plain `NSWindow`s** (Hub via `HubWindowController`, onboarding via `AppDelegate` — see the comment at `VoxiApp.showOnboarding()`). No SwiftUI `Window` scene remains (the only scene is the `MenuBarExtra`): AppState must open windows programmatically (from the menu bar), and `@Environment(\.openWindow)` only exists inside a scene's environment — it is unavailable everywhere in this app, including all `NSHostingView`-hosted trees.
 - **Long-lived AppKit machinery (event tap, pill panel, DB) is owned by `AppDelegate`/`AppState`, never by a SwiftUI scene** — scenes are torn down and rebuilt at SwiftUI's discretion.
 - **Never reach the delegate via `NSApp.delegate as? AppDelegate` from a view.** Under `@NSApplicationDelegateAdaptor`, SwiftUI installs its own wrapper as `NSApp.delegate` and only forwards protocol calls — the cast fails and the optional chain silently no-ops. This shipped twice: a dead "Run Onboarding Again" menu item (fixed 0.4.1) and a Check-for-Updates control that never rendered from 0.3.x to 0.4.2. `VoxiApp` holds the real delegate; hand views what they need — a closure (`MenuBarContent.showOnboarding`) or `.environment(appDelegate.updater)` read via `@Environment(UpdaterController.self)`.
 - **User feedback belongs on surfaces Voxi owns, not on system-framework alerts.** The app is an `LSUIElement` accessory agent, so panels another framework fronts (Sparkle's "You're up to date" alert) can open behind everything and read as "the button did nothing" — even after `NSApp.activate(ignoringOtherApps:)`. Mirror the outcome into inline UI in an owned window and let the framework's windows be a bonus, not the only signal. Exemplar: `UpdaterController.status` rendered in `HubRailView`'s footer.
@@ -29,7 +29,7 @@
 - **TCC grants key off the signing identity + bundle id.** Signing is per-config in `project.yml` (both team `F7H963S3B4`, **never** ad-hoc `-`): Debug = "Apple Development" — daily grants key off this identity and survive rebuilds; Release = "Developer ID Application" + hardened runtime for distribution (`Scripts/release.sh`). Never change the Debug identity or `com.colin.voxi` casually.
 - **The two identities share one bundle id**, so running a Release build on the dev machine presents a different identity to TCC — expect Accessibility/Microphone/Automation re-prompts, and switching between Debug and Release builds can flap grants.
 - Grants gone stale anyway? `tccutil reset Accessibility com.colin.voxi` (same for `Microphone`, `AppleEvents`), then re-grant via onboarding's live re-checks.
-- **Automation (Apple Events) grants are per target app**: System Events (AppleScript insertion tier) and iTerm2/Terminal (the iTerm hand-off dispatcher + resume button, `TerminalLauncher`) each prompt separately on first use. Denial surfaces as AppleScript error **-1743** — both call sites map it to a message naming the target app and the Settings pane.
+- **Automation (Apple Events) grants are per target app**: the only target is System Events (AppleScript insertion tier), which prompts on first use. Denial surfaces as AppleScript error **-1743**, mapped in `AppleScriptPaster` to a message naming the target app and the Settings pane.
 - **`kAXTrustedCheckOptionPrompt` is a mutable ObjC global and not concurrency-safe** — the hardcoded literal string is used instead (`HotkeyController`). Leave it that way.
 
 ## Distribution / notarisation
@@ -40,7 +40,7 @@ The release pipeline is `Scripts/release.sh X.Y.Z`; the runbook is `docs/RELEASI
 - **Notarise + staple twice — the app, then the DMG.** Staple the `.app` first, build the DMG from the stapled app, then notarise + staple the DMG. A single DMG submission can only staple the DMG (read-only filesystem), leaving the app inside needing an online ticket lookup — offline first-launch then fails.
 - **`grep -q` on a pipe dies under `set -o pipefail`.** `codesign -dvv "$APP" | grep -q …` SIGPIPEs the producer when grep exits early, so the pipeline returns non-zero even on a match and false-fails the gate. Capture to a variable first (`INFO="$(codesign -dvv … 2>&1)"; grep -q … <<< "$INFO"`).
 - **Release is Manual signing style** (`project.yml` `configs.Release`): Developer ID with unrestricted entitlements needs no provisioning profile, and Automatic export can demand an interactive Apple ID sign-in mid-script. The `Scripts/exportOptions.plist` pins method `developer-id`, the team, and the cert.
-- **Hardened runtime did not need any extra entitlements.** The existing set (non-sandboxed, apple-events, audio-input) is enough; CoreML model load, the event tap, AX insertion, and the `claude` subprocess spawn all work under it (verified via the CLI harness on the notarised binary). Add `com.apple.security.cs.*` escape hatches only if a real runtime failure appears — a minimal entitlement set is what Gatekeeper and notarisation prefer.
+- **Hardened runtime did not need any extra entitlements.** The existing set (non-sandboxed, apple-events, audio-input) is enough; CoreML model load, the event tap, and AX insertion all work under it (verified via the CLI harness on the notarised binary). Add `com.apple.security.cs.*` escape hatches only if a real runtime failure appears — a minimal entitlement set is what Gatekeeper and notarisation prefer.
 
 ## Realtime audio
 
@@ -49,20 +49,7 @@ The release pipeline is `Scripts/release.sh X.Y.Z`; the runbook is `docs/RELEASI
 - **`AVAudioEngine` stops itself on config changes** (device unplug/switch, sample-rate change). `AudioCapture` rebuilds the tap on `.AVAudioEngineConfigurationChange`; a lost device freezes the capture and `stop()` returns what was recorded. Preserve that degrade-gracefully behavior.
 - **One consumer per `AudioCapture` instance.** `onLevel` is a single closure slot; a second consumer must create its own instance (each owns its own engine), not steal the slot.
 
-## Subprocesses (claude / any future dispatcher)
-
-All established in `ClaudeCodeDispatcher.swift` — copy its shape:
-
-- **Spawn directly with an argument array** (`Process.arguments`) — never through a shell; no quoting/injection surface. (This rule is about `Process`. `TerminalLauncher` handing a command line to iTerm/Terminal is the deliberate exception — a terminal's shell parsing input is the product; everything variable is `shellQuoted` and the prompt travels by temp file, never on the command line.)
-- **`standardInput = FileHandle.nullDevice`** or the child may stall ~3 s probing stdin.
-- **Set `PATH` explicitly** — the app's launch context (Finder/launchd) does not have the user's shell PATH.
-- **Completion = stdout EOF ∧ stderr EOF ∧ process exit,** guarded to resume exactly once. Resuming on exit alone loses late-buffered output.
-- **Cancel = SIGTERM, then SIGKILL after a 3 s grace.** A SIGTERM'd claude exits 143 with no result event — treat as cancelled, not failed-with-result.
-- **NDJSON lines can be hundreds of KB** — no line-length assumptions in stream parsing.
-- **Binary discovery probes real paths first, login-shell `which` LAST** — the login shell on this machine resolves to a stale claude; probe order is load-bearing (`ClaudeBinaryLocator`).
-
 ## Verification
 
 1. Anything touching the tap, TCC, pill, or capture has a **manual verification step** — list it explicitly in the PR/plan and run it (live dictation, permission re-grant, device unplug). These paths cannot be exercised headlessly; saying so beats pretending tests cover them.
-2. Subprocess changes: run the gated integration test — `TEST_RUNNER_VOXI_CLAUDE_INTEGRATION=1 xcodebuild … test -only-testing:VoxiTests/DispatchersIntegrationTests` (costs a few cents).
-3. After signing/entitlement changes: rebuild, relaunch, and confirm hotkeys + mic still work without re-granting.
+2. After signing/entitlement changes: rebuild, relaunch, and confirm hotkeys + mic still work without re-granting.

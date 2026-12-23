@@ -29,5 +29,5 @@
         font-size="21" letter-spacing="1">Local-first dictation for macOS. Hold a key, speak, release.</text>
   <text x="600" y="222" text-anchor="middle" fill="#6E877E"
         font-family="Avenir Next, 'Segoe UI', system-ui, sans-serif"
-        font-size="15" letter-spacing="2">ON-DEVICE ASR · VOICE LANE INTO CLAUDE CODE · NO TELEMETRY</text>
+        font-size="15" letter-spacing="2">ON-DEVICE ASR · NO ACCOUNT · NO TELEMETRY</text>
 </svg>

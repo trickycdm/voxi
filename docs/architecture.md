@@ -5,32 +5,29 @@ Descriptive reference and decision log. Prescriptive rules live in [`../steering
 ## The pipeline
 
 ```
-Hotkeys → Capture → Transcription → Refinement → Insertion      (dictation)
-                                              ↘ CommandQueue → Dispatchers   (command mode)
-Pill (non-activating status panel)   Hub (history/queue/dictionary/settings)   Persistence (GRDB+FTS5)
+Hotkeys → Capture → Transcription → Refinement → Insertion
+Pill (non-activating status panel)   Hub (history/dictionary/settings)   Persistence (GRDB+FTS5)
 ```
 
-One voice session runs end-to-end through `DictationCoordinator`: a hotkey chord starts capture; release stops it; the 16 kHz mono buffer goes to the selected `ASREngine`; the transcript through the `RefinerChain`; the result is either inserted at the cursor (`TextInserter`, 3 tiers) or drafted into an `ActionCard` on the queue (command mode), which the user reviews and explicitly dispatches to a `Dispatcher` — interactive hand-off to an iTerm/Terminal window running `claude` (the default), or headless `claude -p` with streamed logs.
+One voice session runs end-to-end through `DictationCoordinator`: a hotkey chord starts capture; release stops it; the 16 kHz mono buffer goes to the selected `ASREngine`; the transcript through the `RefinerChain`; `DictationDelivery` saves the result to History (not for password fields) and then inserts it at the cursor (`TextInserter`, 3 tiers).
 
 ## Modules
 
 | Module | Owns | Key seam |
 |---|---|---|
-| App | Composition root (`AppState`), `@main` scene, `DictationCoordinator`, headless `CLIMode`, `UpdaterController` (Sparkle 2, Release-only) | Optional-closure hooks wire components |
+| App | Composition root (`AppState`), `@main` scene, `DictationCoordinator`, `DictationDelivery` (history, then insert), `PipelineTrace` (timing log line), headless `CLIMode`, `UpdaterController` (Sparkle 2, Release-only) | Optional-closure hooks wire components |
 | Capture | `AVAudioEngine` mic tap → 16 kHz mono Float32 + ~30 Hz levels | `CapturedAudio` out; one consumer per instance |
 | Hotkeys | The single `CGEventTap`, chord persistence, permission polling | Pure `ChordStateMachine`; `AsyncStream<HotkeyEvent>` |
 | Transcription | Pluggable ASR: Parakeet (default), WhisperKit | `ASREngine` protocol + `ASREngineRegistry` |
-| Refinement | Transcript cleanup + card drafting; LLM optional, rules always | `Refiner` protocol + `RefinerChain` fallback |
+| Refinement | Transcript cleanup; LLM optional, rules always | `Refiner` protocol + `RefinerChain` fallback |
 | Insertion | 3-tier text insertion, secure-field refusal, smart formatting | `TextInserter`; probe-before-insert |
-| DesignSystem | Color/radius/spacing tokens (asset catalog), RacingNumberDisc view (queue-position disc) | Theme.swift Color/NSColor accessors; plaque text style |
+| DesignSystem | Color/radius/spacing tokens (asset catalog) | Theme.swift Color/NSColor accessors; plaque text style |
 | Pill | Floating status panel (one `NSPanel` for app lifetime) | Pure `PillTimingPolicy` decides visibility; pure `PillLayoutPolicy` decides screen position (Dock-aware) |
-| CommandQueue | `ActionCard` lifecycle, `QueueRunner`, queue pane UI (hosted as the Hub's Queue section) | Validated `CardStatus` transitions via `CardStore` |
-| Dispatchers | Card executors; claude binary discovery; stream-json parsing | `Dispatcher` protocol + `DispatcherRegistry` |
-| Persistence | GRDB (`history` + FTS5, `dictionaryEntry`, `actionCard`) | Append-only migrations; Sendable records |
-| Hub | History/queue/dictionary/settings window (`HubWindowController`, one NSWindow per app lifetime; `HubRouter` deep-links sections) | — |
+| Persistence | GRDB (`history` + FTS5, `dictionaryEntry`, `learnedCorrection`) | Append-only migrations; Sendable records |
+| Hub | History/dictionary/settings window (`HubWindowController`, one NSWindow per app lifetime) | — |
 | Onboarding | First-run permission walkthrough + speech-model download (plain `NSWindow`, pre-scene) | Pure `OnboardingModel` step/gate logic; reuses Hub's `SpeechModel` observable |
 
-Extension points: a new speech engine, refiner backend, or card executor is one file + one registry line (see `steering/CODING_CONVENTIONS.md`).
+Extension points: a new speech engine or refiner backend is one file + one registry line (see `steering/CODING_CONVENTIONS.md`).
 
 ## Decision Log
 
@@ -76,13 +73,16 @@ Extension points: a new speech engine, refiner backend, or card executor is one 
 | 2026-07-26 | Learned corrections get a visible history: `learnedCorrection` log table (v3) + Dictionary-pane "Learned Corrections" list | 0.4.0 folded learned pairs invisibly into dictionary entries — users couldn't see what learning had done (and onboarding promised they could). The log table (wrong/right NOCASE-unique pair + `learnedAt`; re-learn bumps the date) records history without touching the dictionary schema; enforcement still lives in the entry. Deleting a learned row **unlearns** (strips the variant, keeps the bare term — it may be manual); deleting an entry cascades its learned rows. Pre-0.4.1 pairs have no rows — history starts empty |
 | 2026-07-20 | Onboarding gained a speech-model download step | First-run previously required opening the Hub and manually downloading Parakeet before dictation worked. `Step.speechModel` (inserted between micTest and hotkeys) gates on `modelReady`, reuses the Hub's `SpeechModel` observable for catalog/download/progress, and is a strict gate (no skip, window closable). Explicit user click to start; ~600 MB download is not auto-started |
 | 2026-08-27 | Pill bottom inset clamps against the physical screen frame (`PillLayoutPolicy`, min 96 pt) | `NSScreen.visibleFrame` only reserves Dock space while the Dock is visible; with auto-hide on, the pill landed ~24 pt from the screen edge and was covered when the Dock slid in |
+| 2026-12-23 | Command dispatch (command mode) removed; Fn+Ctrl left unassigned | No longer used: 9 cards ever created, the last on 7 August. Migration v4 drops the `actionCard` table; the cards' text was already in History |
+| 2026-12-23 | Event tap runs on its own thread and run loop | It is an active tap, so every keystroke on the Mac waits for its callback; it must not share the main run loop with UI work and microphone start-up |
+| 2026-12-23 | History is saved before insertion, except into password fields | A failed insert used to lose the words. A refused password must never be stored |
+| 2026-12-23 | `PasteboardInserter.insert` returns once the paste is posted; the clipboard is restored afterwards | The pill said "Working…" for the 300 ms restore wait after the text had landed. The next insert awaits a pending restore |
+| 2026-12-23 | Silence is judged on the loudest 300 ms, not the whole clip | Pauses dragged the average down and quiet speech was discarded. The two loudest 20 ms slices of each window are ignored so a click is not taken for speech |
+| 2026-12-23 | Whatever the pill shows while hidden must be static | `orderOut` does not stop SwiftUI animations; the hidden idle icon used about 9% CPU for as long as the app ran |
 
 ## Open Items
 
 - **Streaming partial transcription in the pill** — deferred to its own plan. Both engines' libraries support streaming (FluidAudio `StreamingAsrManager`, WhisperKit `AudioStreamTranscriber`) but Voxi's `ASREngine` protocol is batch-only and Parakeet streaming needs a different encoder model download.
-- **Voice follow-up on a dispatched card** (dictate the next turn of a resumed session) — deferred; v2 ships button-based follow-up only.
-- ~~Auto-open queue on card creation may become a setting~~ — resolved 2026-07-28: it proved intrusive and was removed outright; a card lands with a pill notice + tappable system notification instead (see decision log).
-- **Menu-bar badge for running/finished cards** — considered and rejected (2026-07-11).
 - **LLM API keys live in UserDefaults, not Keychain** — accepted v1 tradeoff. The app is now publicly distributed (2026-07-19), so this bill is due: parked as its own piece of work, not blocking the first release (the key is optional and user-supplied).
 - **Clipboard restore is a user toggle** — macOS 15.4+ shows pasteboard-read alerts; accepted tradeoff.
 - **No CI** — the test suite, the strict-concurrency compile gate, and review are the only backstops today; invariants in `CLAUDE.md` are convention-enforced.

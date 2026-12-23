@@ -32,6 +32,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         if CLIMode.runIfRequested() { return }
         NSApp.setActivationPolicy(.accessory)
+        // The unit-test host is this app: a normal start would open the user's
+        // real database and install a second event tap beside the running Voxi.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return }
         appState.start(updater: updater)
         updater.start()
         if OnboardingModel.shouldShow() {

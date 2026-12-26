@@ -20,6 +20,8 @@ Isolation bugs in this app are not theoretical: an actor-isolation trap on the r
 
 - **Values crossing actor boundaries are Sendable value types.** DB records (`HistoryEntry`, `DictionaryEntry`) and capture results are `Sendable` structs/enums. If a type needs to cross a boundary and can't be a value type, it needs an isolation story (actor, `@MainActor`, or locked `@unchecked Sendable`) — pick one explicitly.
 
+- **`@MainActor` stops data races, not interleaving: every `await` lets another dictation in.** A new recording can start while the last one is still being transcribed, cleaned up or pasted. So after an `await`, don't assume shared state still belongs to you: tag the work with its session (`DictationCoordinator.session` decides who may update the pill), hold a turn across the whole sequence (`PasteboardInserter.acquire`/`release`), or do it before the first `await` (`AudioCapture.stop()` is synchronous for this reason). All three were shipped bugs that no sequential test caught, so test the overlap.
+
 ## Verification
 
 Before completing any change that adds a closure passed to a framework, a new lock, or a new `nonisolated`/`assumeIsolated`/`@unchecked Sendable`:

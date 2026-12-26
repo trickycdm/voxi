@@ -12,7 +12,7 @@ Descriptive runbook for shipping a signed, notarised DMG to the marketing site. 
 
 ## Procedure
 
-1. **Bump versions** in `project.yml`: `CFBundleShortVersionString` (X.Y.Z) and `CFBundleVersion` (monotonic integer — bump on every release, including re-releases of the same marketing version). Commit.
+1. **Bump versions** in `project.yml`: `CFBundleShortVersionString` (X.Y.Z) and `CFBundleVersion` (monotonic integer — bump on every release, including re-releases of the same marketing version). Run `xcodegen generate` and commit the regenerated `Resources/Info.plist` with it, or release.sh leaves the tree dirty.
 2. **Build**: `./Scripts/release.sh X.Y.Z`. Stages: preflight (incl. `Scripts/privacy-preflight.sh` — the PRIVACY_AUDIT.md gate) → xcodegen → Release archive → export → signature checks → notarise + staple the .app → DMG (signed) → notarise + staple the DMG → Gatekeeper assessment → Sparkle appcast item (EdDSA-sign the DMG, insert into `appcast.xml`). Fails closed at every gate. `--skip-notarise` runs only the local stages (useful for shaking out build issues without notarisation round-trips).
 3. **Manual verification** (required before publishing; hardened runtime and TCC cannot be verified headlessly):
    - Quarantine-simulate: `xattr -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;" dist/Voxi-X.Y.Z.dmg`, open, drag to /Applications, launch. Expect the Gatekeeper "verified" flow, no malware warning.
@@ -27,6 +27,12 @@ Descriptive runbook for shipping a signed, notarised DMG to the marketing site. 
    URL=$(gh release view vX.Y.Z --repo trickycdm/voxi --json assets -q '.assets[0].url')
    gh workflow run publish-dmg.yml --repo trickycdm/voxi-marketing-site -F dmg_url="$URL" -F version=X.Y.Z
    ```
+   This leaves a short gap in which the feed names a DMG that is not there yet. To avoid it (done for 0.8.0), upload the DMG as a draft first, push `main` and the tag together, then publish the draft:
+   ```sh
+   gh release create vX.Y.Z dist/Voxi-X.Y.Z.dmg --repo trickycdm/voxi --draft --target main --title "Voxi X.Y.Z" --notes-file <notes>
+   git push --atomic origin main vX.Y.Z
+   gh release edit vX.Y.Z --repo trickycdm/voxi --draft=false --latest
+   ```
    The workflow uploads to R2 as the stable `Voxi.dmg` key plus `Voxi-X.Y.Z.dmg`.
 5. **Post-publish gate**: download `https://voxi.colmack.com/download/Voxi.dmg` in a real browser, install, confirm Gatekeeper accepts.
 
@@ -37,7 +43,7 @@ Re-publish the previous versioned DMG to the stable key:
 
 ## Notes
 
-- The DMG is ~10 MB; ASR models (~600 MB for Parakeet) download on first run to `~/Library/Application Support/Voxi/Models`.
-- dSYMs for crash symbolication stay in `dist/Voxi.xcarchive` — keep the archive for released versions (copy aside before the next release wipes `dist/`).
+- The DMG is ~39 MB (21 MB before FluidAudio 0.18, which bundles text-to-speech code Voxi does not use); ASR models (~480 MB for Parakeet v3) download on first run to `~/Library/Application Support/Voxi/Models`.
+- dSYMs for crash symbolication stay in `dist/Voxi.xcarchive` — keep the archive for released versions (copy aside before the next release wipes `dist/`). Running release.sh from a separate `git worktree` avoids that, and leaves a Debug build running from `build/` alone.
 - **Auto-updates (Sparkle 2, added 2026-07-19):** installed apps poll `https://raw.githubusercontent.com/trickycdm/voxi/main/appcast.xml` (SUFeedURL) and download the GitHub release DMG named in the newest `<item>`. Sparkle compares `sparkle:version` against `CFBundleVersion` — hence the monotonic-bump rule in step 1; a release whose CFBundleVersion did not change is invisible to updaters (release.sh dies if the appcast already has that version). The EdDSA private key lives only in Colin's login Keychain ("Private key for signing Sparkle updates"); losing it means shipped apps reject future updates (re-keying requires a manual re-install), so back it up (`generate_keys -x <file>`) somewhere safe. The updater runs in Release builds only — Debug shares the bundle id and must not write Sparkle's scheduling defaults.
 - **Post-publish updater gate**: with a previous release installed, open Hub window → rail footer under the version stamp → check for updates must offer the new version, install it, and relaunch.

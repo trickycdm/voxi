@@ -14,6 +14,8 @@
 - **Each module has one domain error enum: `enum XError: Error, LocalizedError`** with an `errorDescription` switch (`AudioCaptureError`, `ASREngineError`, `RefinerError`, `InsertionError`). Throw domain errors at module boundaries; don't leak underlying framework errors upward — wrap them with context (`engineStartFailed(String)`).
 - **Fail loud internally, degrade gracefully at the user edge.** Corrupt data throws (`PersistenceError.corruptRow`); user-facing flows catch at the coordinator and surface a pill notice, never a silent no-op.
 
+- **Arithmetic on numbers read from speech or model output must be bounded.** Swift traps on overflow, and a crash before the history save loses the words. "One hundred, two hundred, three hundred…" was enough to do it (`CleanupGuard`). Test such parsers with a long repeated input.
+
 ## Logging
 
 - **One global logger: `voxiLog`** (`os.Logger`, subsystem `com.colin.voxi`, defined in `AppState.swift`). No per-module loggers, no `print` outside `CLIMode` (whose stdout *is* its interface).
@@ -28,7 +30,7 @@
 
 ## Dependencies
 
-- **Three pinned packages: WhisperKit (argmax-oss), FluidAudio, GRDB** — pinned in `project.yml`. Adding a dependency requires justification against "one file + a registry line" (KeyboardShortcuts was dropped for exactly this reason: replaced by ~2 files of chord logic we fully control).
+- **Five packages: WhisperKit (argmax-oss), FluidAudio, GRDB, LLM.swift and Sparkle** — versions set in `project.yml`. Adding a dependency requires justification against "one file + a registry line" (KeyboardShortcuts was dropped for exactly this reason: replaced by ~2 files of chord logic we fully control).
 - **Reuse before writing.** Check the module's pure helpers (`HubFormatting`, `AudioLevelMath`, `RefinementRules`) before adding a function that formats, validates, or decides.
 
 ## Verification
